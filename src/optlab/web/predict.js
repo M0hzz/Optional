@@ -298,7 +298,7 @@ export function shape(call, P, t0, t1, R, S, a) {
 // day and hour restarting from where the price really opened once it has. Returns one segment per call drawn.
 //   calls {id: cond}; openOf(id) -> the real opening price or null; around(kind, P) -> {R, S, a}
 export function path(week, calls, P0, openOf, around) {
-  const ws = parse(week).day, segs = [];
+  const ws = mondayOf(parse(week).day), segs = [];         // any slot can be the root; time is counted from its Monday
   const deep = (id) => !!calls[id] || children(id).some(deep);
   const walk = (id, P) => {
     P = openOf(id) ?? P;
@@ -312,4 +312,53 @@ export function path(week, calls, P0, openOf, around) {
   };
   walk(week, P0);
   return segs;
+}
+
+// ------------------------------------------------------------------ the cascade: big calls from small ones
+const deepHas = (id, calls) => children(id).some((k) => !!calls[k] || deepHas(k, calls));
+export const descendants = (id) => children(id).flatMap((k) => [k, ...descendants(k)]);
+export function ancestors(id) { const out = []; for (let p = parentOf(id); p; p = parentOf(p)) out.push(p); return out; }
+// The bigger slot whose call takes precedence over this one, if any. entries: {id: {call, over}}
+export const ruledBy = (id, entries) => ancestors(id).find((a) => entries[a]?.over && entries[a]?.call) || null;
+
+// The price your path has reached at week-time t (P0 before any call).
+export function priceAt(segs, t, P0) {
+  let p = P0;
+  for (const s of segs) {
+    const a = s.pts[0], b = s.pts.at(-1);
+    if (a.t >= t) break;
+    if (b.t <= t) { p = b.p; continue; }
+    for (let i = 1; i < s.pts.length; i++) {
+      if (s.pts[i].t >= t) { const u = s.pts[i - 1], v = s.pts[i]; return u.p + (v.p - u.p) * (t - u.t) / (v.t - u.t || 1); }
+    }
+  }
+  return p;
+}
+
+// What your calls inside a slot add up to: their path is played from the slot's start and judged against the slot's
+// own levels the same way a real slot is (closes beyond a level first, then touches, then volume, else chop). A path
+// that touches both support and resistance is a bounce if it ends up from where it started, a rejection if down.
+// Volume spikes count when at least half the calls inside are spikes the same way. null when nothing inside is called.
+//   around(kind, P) -> {R, S, a, tol}
+export function rollUp(id, calls, P0, openOf, around) {
+  const inside = { ...calls };
+  delete inside[id];
+  if (!deepHas(id, inside)) return null;
+  const segs = path(id, inside, P0, openOf, around);
+  const O = openOf(id) ?? P0;
+  const pts = [{ p: O }, ...segs.flatMap((s) => s.pts)];
+  const C = segs.length ? segs.at(-1).pts.at(-1).p : O;
+  const H = Math.max(...pts.map((x) => x.p)), L = Math.min(...pts.map((x) => x.p));
+  const lv = around(parse(id).kind, O), touch = (lv.tol ?? 0) / 2;
+  if (lv.R != null && C > lv.R) return "breakout";
+  if (lv.S != null && C < lv.S) return "breakdown";
+  const rej = lv.R != null && H >= lv.R - touch, bnc = lv.S != null && L <= lv.S + touch;
+  if (rej && bnc) return C >= O ? "bounce" : "reject";
+  if (rej) return "reject";
+  if (bnc) return "bounce";
+  const leaves = segs.map((s) => s.call), up = leaves.filter((c) => c === "surge_up").length;
+  const down = leaves.filter((c) => c === "surge_down").length;
+  if (up > down && up * 2 >= leaves.length) return "surge_up";
+  if (down > up && down * 2 >= leaves.length) return "surge_down";
+  return "chop";
 }

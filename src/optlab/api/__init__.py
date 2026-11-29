@@ -208,6 +208,13 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
             return JSONResponse({"error": str(exc)}, 409)
         return {"entry": entry}
 
+    @app.put("/api/predictions/{symbol}")
+    def predictions_batch(symbol: str, body: dict = Body(...)):
+        try:
+            return store.apply(symbol, body.get("changes"))
+        except pred.SlotError as exc:
+            return JSONResponse({"error": str(exc)}, 409)
+
     @app.put("/api/predictions/{symbol}/{slot}/result")
     def predictions_result(symbol: str, slot: str, body: dict = Body(...)):
         try:

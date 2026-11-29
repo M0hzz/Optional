@@ -86,3 +86,23 @@ def test_routes_and_the_write_guard(tmp_path):
     r = c.put("/api/predictions/SPY/D:2020-01-02", json={"call": "chop"}, headers=ok)
     assert r.status_code == 409 and "started" in r.json()["error"]
     assert c.put(f"/api/predictions/SPY/{slot}/result", json={"outcome": ["chop"]}, headers=ok).status_code == 409
+
+
+def test_batches_cascade_and_precedence(tmp_path):
+    st = pred.Store(tmp_path / "p.json", now=Clock(2026, 12, 1, 10, 0))
+    out = st.apply("SPY", [
+        {"slot": "T:2026-12-01T11:00", "call": "breakout"},
+        {"slot": "H:2026-12-01T10:30", "call": "breakout", "auto": True},
+        {"slot": "D:2026-12-01", "call": "breakout", "auto": True},       # already started: refused, the rest stand
+        {"slot": "W:2026-12-07", "call": "chop", "over": True},
+        {"slot": "T:2026-12-01T11:10", "call": "chop", "over": True},     # a 10-minute slot has nothing under it
+    ])
+    assert set(out["entries"]) == {"T:2026-12-01T11:00", "H:2026-12-01T10:30", "W:2026-12-07", "T:2026-12-01T11:10"}
+    assert "started" in out["errors"]["D:2026-12-01"]
+    saved = st.all()["tickers"]["SPY"]
+    assert saved["H:2026-12-01T10:30"]["auto"] is True and saved["W:2026-12-07"]["over"] is True
+    assert saved["T:2026-12-01T11:10"]["over"] is False
+    st.apply("SPY", [{"slot": "T:2026-12-01T11:00", "call": None}])
+    assert "T:2026-12-01T11:00" not in st.all()["tickers"]["SPY"]
+    with pytest.raises(pred.SlotError):
+        st.apply("SPY", "nope")

@@ -31,8 +31,13 @@ SUPPORT, VOLUME SPIKE ▲, VOLUME SPIKE ▼, CHOP. Add a note for why (news, sen
   no skill would hit; optlab's own call is the most frequent one. The scorecard compares you with both, per timeframe
   and per condition, so you can see where your calls beat chance and where optlab's do better.
 - **The cascade:** the chart draws the path your calls make through the week (the finest calls win: an hour's calls
-  replace its day's shape), over the real price. A ⚠ marks a slot whose calls underneath mostly point the other way.
-  FILL EMPTY WITH OPTLAB'S puts optlab's call in a row's open slots.
+  replace its day's shape), over the real price. Fill in smaller slots and each bigger slot above follows them
+  (↑ FROM INSIDE): their path, judged against the bigger slot's own levels (breaks first, then touches, then volume
+  spikes, else chop; a path touching both levels is a bounce if it ends up, a rejection if down). 10 minutes roll into
+  the hour, hours into the day, days into the week. To make a bigger call rule instead, pick a call on it, or tick
+  TAKES PRECEDENCE (★): the open calls under it are cleared and stay blocked until you untick it. A slot that has
+  started is locked, so later changes under it don't move it. A ⚠ marks a call of yours whose calls underneath mostly
+  point the other way. FILL EMPTY WITH OPTLAB'S puts optlab's call in a row's open slots.
 - Calls are kept on the server (`~/.local/share/optlab/predictions.json`, or `OPTLAB_DATA_DIR`), so every device sees
   the same ones. Hour and 10-minute calls are judged from 5-minute bars, which reach back 10 days: keep optlab running
   (or open it) within that time.

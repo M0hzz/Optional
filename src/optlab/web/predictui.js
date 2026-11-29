@@ -123,25 +123,101 @@ export function createPredict(app) {
   // something to judge, even when the tab isn't open?
   const pending = () => Object.values(store.tickers).some((s) => Object.entries(s).some(([id, e]) => e.call && !e.result && P.stateOf(id, app.clock()) === "done"));
 
-  // ------------------------------------------------------------------ making a call
-  async function setCall(id, call, note) {
-    const sym = cfg.sym, prev = calls(sym)[id];
+  // ------------------------------------------------------------------ the path's geometry
+  // The real opening price of a slot that has started (from 5-minute bars), else null.
+  const openOf = (sym) => (id) => {
+    const d = data.get(sym), s = P.startOf(id), e = P.endOf(id), sk = `${s.day}T${P.hm(s.minute)}`, ek = `${e.day}T${P.hm(e.minute)}`;
+    return (d?.m5 || []).find((b) => b.d >= sk && b.d < ek)?.o ?? null;
+  };
+  // Levels and typical range around a price, at a slot size's own scale.
+  const around = (sym) => (kind, p) => {
+    const d = data.get(sym);
+    if (kind === "W" || kind === "D") {
+      const lv = LV.findLevels(d.daily, 126, p, 2, 0.004);
+      return { R: lv.resistance[0]?.price, S: lv.support[0]?.price, tol: lv.tol, a: LV.atr(d.daily) * (kind === "W" ? 2.2 : 1) };
+    }
+    const bars = (kind === "H" ? d.m15 : d.m5) || d.daily;
+    const lv = LV.findLevels(bars, kind === "H" ? 130 : 156, p, 2, kind === "H" ? 0.0015 : 0.001);
+    return { R: lv.resistance[0]?.price, S: lv.support[0]?.price, tol: lv.tol, a: LV.atr(bars) * (kind === "H" ? 2 : 1.5) };
+  };
+  const nowPrice = (sym) => { const d = data.get(sym); return app.livePrice(sym) ?? d?.m5?.at(-1)?.c ?? d?.daily?.at(-1)?.c; };
+
+  // ------------------------------------------------------------------ making calls
+  // Save changes together, then let every bigger slot above them follow the calls inside it (unless it has
+  // started, or takes precedence).
+  async function commit(changes) {
+    const sym = cfg.sym, entries = calls(sym);
+    const after = { ...callMap(sym) };
+    for (const ch of changes) { if (ch.call) after[ch.slot] = ch.call; else delete after[ch.slot]; }
+    const d = data.get(sym);
+    if (d?.daily) {
+      const ups = [...new Set(changes.flatMap((ch) => P.ancestors(ch.slot)))]
+        .sort((a, b) => "THDW".indexOf(P.parse(a).kind) - "THDW".indexOf(P.parse(b).kind));    // nearest first
+      const w = P.weekId(P.parse(changes[0].slot).day), op = openOf(sym), ar = around(sym);
+      const P0 = op(w) ?? nowPrice(sym);
+      for (const a of ups) {
+        const e = entries[a], set = changes.find((c) => c.slot === a);
+        if (P.stateOf(a, app.clock()) !== "future" || (set ? set.over : e?.over)) continue;
+        if (set && !set.auto) continue;                       // you just set it yourself
+        const segs = P.path(w, Object.fromEntries(Object.entries(after).filter(([k]) => k !== a)), P0, op, ar);
+        const s = P.startOf(a);
+        const start = P.priceAt(segs, P.weekTime(P.parse(w).day, s.day, s.minute), P0);
+        const derived = P.rollUp(a, after, start, op, ar);
+        const was = e?.call, wasAuto = !!e?.auto || !e;
+        if (derived == null) {
+          if (was && e.auto) { changes.push({ slot: a, call: null, note: e.note }); delete after[a]; }
+          continue;
+        }
+        if (was && !wasAuto && derived === was) continue;
+        if (was !== derived || !e?.auto) {
+          changes.push({ slot: a, call: derived, auto: true, note: e?.note || "" });
+          after[a] = derived;
+          if (was && !e.auto && was !== derived) msg = `${P.parse(a).kind === "W" ? "" : P.KINDS[P.parse(a).kind] + " "}${P.label(a)} now follows your calls inside it: ${P.COND[derived].short} (was your ${P.COND[was].short}).`;
+        }
+      }
+    }
     try {
-      const r = await put(`/api/predictions/${encodeURIComponent(sym)}/${encodeURIComponent(id)}`,
-                          { call, note: note ?? prev?.note ?? "" });
+      const r = await put(`/api/predictions/${encodeURIComponent(sym)}`, { changes });
       store.tickers[sym] ||= {};
-      if (r.entry) store.tickers[sym][id] = r.entry; else delete store.tickers[sym][id];
-      msg = "";
+      for (const [slot, entry] of Object.entries(r.entries)) {
+        if (entry) store.tickers[sym][slot] = entry; else delete store.tickers[sym][slot];
+      }
+      const errs = Object.entries(r.errors);
+      if (errs.length) msg = `${errs.length} not saved: ${errs[0][1]}`;
     } catch (e) { msg = e.message; }
     render();
   }
 
-  async function fillRow(ids) {
-    for (const id of ids) {
-      if (P.stateOf(id, app.clock()) !== "future" || calls(cfg.sym)[id]?.call) continue;
-      const rd = readFor(cfg.sym, id);
-      if (rd?.call) await setCall(id, rd.call.call);
+  // The open calls under a slot (what precedence clears; slots already started stay as they were).
+  const openUnder = (id) => P.descendants(id).filter((k) => calls(cfg.sym)[k]?.call && P.stateOf(k, app.clock()) === "future");
+
+  async function choose(id, call) {
+    const e = calls(cfg.sym)[id], under = openUnder(id);
+    if (under.length) {
+      const kids = P.KINDS[P.parse(P.children(id)[0]).kind].toLowerCase();
+      if (!confirm(`This ${P.KINDS[P.parse(id).kind].toLowerCase()} follows your ${kids} calls inside it. Make ${P.COND[call].name} take precedence and clear the ${under.length} open call${under.length > 1 ? "s" : ""} under it?`)) return;
+      return commit([{ slot: id, call, over: true, note: e?.note || "" }, ...under.map((k) => ({ slot: k, call: null }))]);
     }
+    const same = e?.call === call && !e?.auto;
+    return commit([{ slot: id, call: same ? null : call, over: same ? false : !!e?.over, note: e?.note || "" }]);
+  }
+
+  async function setPrecedence(id, on) {
+    const e = calls(cfg.sym)[id];
+    if (!e?.call) return;
+    const under = on ? openUnder(id) : [];
+    if (under.length && !confirm(`Clear the ${under.length} open call${under.length > 1 ? "s" : ""} under this slot? With precedence on, they stay blocked until you turn it off.`)) return render();
+    return commit([{ slot: id, call: e.call, over: on, note: e.note || "" }, ...under.map((k) => ({ slot: k, call: null }))]);
+  }
+
+  async function fillRow(ids) {
+    const changes = [];
+    for (const id of ids) {
+      if (P.stateOf(id, app.clock()) !== "future" || calls(cfg.sym)[id]?.call || P.ruledBy(id, calls(cfg.sym))) continue;
+      const rd = readFor(cfg.sym, id);
+      if (rd?.call) changes.push({ slot: id, call: rd.call.call });
+    }
+    if (changes.length) await commit(changes);
   }
 
   // ------------------------------------------------------------------ rendering
@@ -157,7 +233,7 @@ export function createPredict(app) {
       if (out.call) out.live = P.liveStatus(out.call, out.j);
     }
     if (st === "future") out.read = readFor(sym, id);
-    out.warn = P.disagreement(id, callMap(sym));
+    out.warn = e?.auto ? null : P.disagreement(id, callMap(sym));     // a call worked out from them can't disagree
     return out;
   }
 
@@ -170,7 +246,11 @@ export function createPredict(app) {
     b.append(el("span", "pc-when", kind === "T" || kind === "H" ? P.hm(P.parse(id).minute) : P.label(id)));
     b.append(el("b", "pc-call", c ? c.short : "—"));
     let sub = "";
-    if (s.st === "future") sub = s.read?.call ? `optlab: ${P.COND[s.read.call.call].short} ${pctTxt(s.read.call.p)}` : "open";
+    const ruler = P.ruledBy(id, calls(cfg.sym));
+    if (s.e?.auto) b.append(el("i", "pc-tag", "↑ FROM INSIDE"));
+    if (s.e?.over) b.append(el("i", "pc-tag over", "★ PRECEDENCE"));
+    if (s.st === "future" && ruler) { sub = `set by ${P.KINDS[P.parse(ruler).kind]} ★`; b.classList.add("ruled"); }
+    else if (s.st === "future") sub = s.read?.call ? `optlab: ${P.COND[s.read.call.call].short} ${pctTxt(s.read.call.p)}` : "open";
     else if (s.st === "live") sub = s.live ? `LIVE · ${s.live.ok ? "on track" : "not yet"}` : "LIVE";
     else if (r?.closed) sub = "market closed";
     else if (r?.nodata) sub = "no data";
@@ -187,7 +267,7 @@ export function createPredict(app) {
     const r = el("div", "pc-row");
     const head = el("div", "pc-row-head");
     head.append(el("span", "k", title));
-    const futureEmpty = ids.filter((id) => P.stateOf(id, app.clock()) === "future" && !calls(cfg.sym)[id]?.call);
+    const futureEmpty = ids.filter((id) => P.stateOf(id, app.clock()) === "future" && !calls(cfg.sym)[id]?.call && !P.ruledBy(id, calls(cfg.sym)));
     if (fillable && futureEmpty.length) {
       const f = el("button", "tg", "FILL EMPTY WITH OPTLAB'S");
       f.title = "Put optlab's call (the most frequent condition from the current setup) in every open slot of this row that you haven't called.";
@@ -231,21 +311,34 @@ export function createPredict(app) {
     const parts = [head];
 
     // your call
+    const ruler = P.ruledBy(id, calls(cfg.sym)), open = s.st === "future" && !ruler;
     const pick = el("div", "pc-pick");
     for (const c of P.CONDITIONS) {
       const b = el("button", `pc-opt d-${DIR_CLS[c.dir]}`, c.name);
       b.setAttribute("aria-pressed", s.call === c.id);
-      b.disabled = s.st !== "future";
-      b.addEventListener("click", () => setCall(id, s.call === c.id ? null : c.id));
+      b.disabled = !open;
+      b.addEventListener("click", () => choose(id, c.id));
       pick.append(b);
     }
-    parts.push(el("span", "k", s.st === "future" ? "YOUR CALL (TAP AGAIN TO CLEAR)" : "YOUR CALL"), pick);
-    if (s.st === "future") {
+    parts.push(el("span", "k", s.st !== "future" || ruler ? "YOUR CALL" : e?.auto ? "YOUR CALL (FOLLOWING THE CALLS INSIDE IT)" : "YOUR CALL (TAP AGAIN TO CLEAR)"), pick);
+    if (ruler) parts.push(el("p", "pc-d-warn", `The ${P.KINDS[P.parse(ruler).kind].toLowerCase()} call (${P.label(ruler)}) takes precedence: turn its precedence off to call this.`));
+    if (s.st === "future" && e?.auto) {
+      const kids = P.KINDS[P.parse(P.children(id)[0]).kind].toLowerCase();
+      parts.push(el("p", "hint", `Worked out from your ${kids} calls: their path, judged against this ${P.KINDS[kind].toLowerCase()}'s own levels. Change them and this follows; pick a call here to make it take precedence instead (that clears them).`));
+    }
+    if (kind !== "T" && s.call && s.st === "future" && !ruler) {
+      const lab = el("label", "pc-over");
+      const box = el("input"); box.type = "checkbox"; box.checked = !!e?.over;
+      box.addEventListener("change", () => setPrecedence(id, box.checked));
+      lab.append(box, ` TAKES PRECEDENCE: clear the calls under this ${P.KINDS[kind].toLowerCase()} and keep them blocked`);
+      parts.push(lab);
+    }
+    if (open) {
       const note = el("input", "pc-note");
       note.placeholder = "why (optional): news, sentiment, a level you're watching…";
       note.maxLength = 500;
       note.value = e?.note || "";
-      note.addEventListener("change", () => { if (s.call || note.value) setCall(id, s.call, note.value); });
+      note.addEventListener("change", () => { if (s.call || note.value) commit([{ slot: id, call: s.call, note: note.value, auto: !!e?.auto, over: !!e?.over }]); });
       parts.push(note);
     } else if (e?.note) parts.push(el("p", "pc-d-note", `Note: ${e.note}`));
     if (e?.history?.length) parts.push(el("p", "hint", `Changed from ${e.history.map((h) => P.COND[h.call]?.short || "none").join(" → ")} before it locked.`));
@@ -349,18 +442,9 @@ export function createPredict(app) {
     const actual = (d.m5 || []).filter((b) => P.weekId(b.d.slice(0, 10)) === w)
       .map((b) => ({ t: P.weekTime(ws, b.d.slice(0, 10), +b.d.slice(11, 13) * 60 + +b.d.slice(14, 16) + 5), p: b.c }));
     const price = app.livePrice(sym) ?? d.m5?.at(-1)?.c ?? d.daily.at(-1).c;
-    const firstOpen = (id) => {
-      const s = P.startOf(id), e = P.endOf(id), sk = `${s.day}T${P.hm(s.minute)}`, ek = `${e.day}T${P.hm(e.minute)}`;
-      return (d.m5 || []).find((b) => b.d >= sk && b.d < ek)?.o ?? null;
-    };
+    const firstOpen = openOf(sym);
     const P0 = firstOpen(w) ?? price;
-    const around = (kind, p) => {
-      if (kind === "W" || kind === "D") { const lv = LV.findLevels(d.daily, 126, p, 2, 0.004); return { R: lv.resistance[0]?.price, S: lv.support[0]?.price, a: LV.atr(d.daily) * (kind === "W" ? 2.2 : 1) }; }
-      const bars = (kind === "H" ? d.m15 : d.m5) || d.daily;
-      const lv = LV.findLevels(bars, kind === "H" ? 130 : 156, p, 2, kind === "H" ? 0.0015 : 0.001);
-      return { R: lv.resistance[0]?.price, S: lv.support[0]?.price, a: LV.atr(bars) * (kind === "H" ? 2 : 1.5) };
-    };
-    const segs = P.path(w, callMap(sym), P0, firstOpen, around);
+    const segs = P.path(w, callMap(sym), P0, firstOpen, around(sym));
     const lv = LV.findLevels(d.daily, 126, price, 2, 0.004);
     const levels = [...lv.resistance.map((x) => ({ p: x.price, r: true })), ...lv.support.map((x) => ({ p: x.price, r: false }))];
     const ys = [...actual.map((x) => x.p), ...segs.flatMap((s) => s.pts.map((x) => x.p)), price, ...levels.map((x) => x.p)];

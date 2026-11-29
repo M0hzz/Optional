@@ -130,3 +130,47 @@ test("the drawn path uses the finest calls and restarts where the price really o
   assert.ok(segs[1].pts.at(-1).p > segs[1].pts[0].p);
   assert.deepEqual(P.path(w, { [w]: "chop" }, 100, () => null, around).map((s) => s.id), [w]);
 });
+
+test("a bigger call follows the smaller calls inside it", () => {
+  // levels sit around wherever the price is, wider for bigger slots (as findLevels gives them)
+  const w = "W:2026-11-30", around = (kind, p) => (kind === "W" ? { R: 110, S: 90, a: 4, tol: 1 }
+    : kind === "D" ? { R: p + 3, S: p - 3, a: 2, tol: 0.5 } : { R: p + 1, S: p - 1, a: 0.8, tol: 0.2 });
+  const roll = (calls, id = w) => P.rollUp(id, calls, 100, () => null, around);
+  assert.equal(roll({}), null, "nothing inside: nothing to follow");
+  assert.equal(roll({ [w]: "chop" }), null, "its own call doesn't count");
+  // five days each breaking their resistance carry the week through its own
+  const up = Object.fromEntries(P.children(w).map((d) => [d, "breakout"]));
+  assert.equal(roll(up), "breakout");
+  const down = Object.fromEntries(P.children(w).map((d) => [d, "breakdown"]));
+  assert.equal(roll(down), "breakdown");
+  // one day of chop is chop at the week's scale
+  assert.equal(roll({ "D:2026-12-01": "chop" }), "chop");
+  // a day up to near the week's resistance and back is a rejection
+  const near = (kind, p) => (kind === "W" ? { R: 103.2, S: 90, a: 4, tol: 1 } : { R: p + 3, S: p - 3, a: 2, tol: 0.5 });
+  assert.equal(P.rollUp(w, { "D:2026-11-30": "reject", "D:2026-12-01": "chop" }, 100, () => null, near), "reject");
+  // touching both: up from the start is a bounce, down a rejection
+  // (the day's swing is wide enough to reach both of the week's levels)
+  const both = (kind, p) => (kind === "W" ? { R: 103.5, S: 98.5, a: 4, tol: 1 } : { R: p + 3, S: p - 2, a: 9, tol: 0.5 });
+  assert.equal(P.rollUp(w, { "D:2026-11-30": "bounce" }, 100, () => null, both), "bounce");
+  const both2 = (kind, p) => (kind === "W" ? { R: 103.2, S: 98.9, a: 4, tol: 1 } : { R: p + 3, S: p - 3, a: 6.2, tol: 0.5 });
+  assert.equal(P.rollUp(w, { "D:2026-11-30": "reject" }, 100, () => null, both2), "reject");
+  // the same paths judged by distance alone would have flipped: check both levels really were touched
+  const segs = P.path(w, { "D:2026-11-30": "bounce" }, 100, () => null, both);
+  assert.ok(Math.min(...segs[0].pts.map((x) => x.p)) <= 99 && Math.max(...segs[0].pts.map((x) => x.p)) >= 103);
+  // spikes: most of the calls inside one way
+  assert.equal(roll({ "H:2026-12-01T09:30": "surge_up", "H:2026-12-01T10:30": "surge_up", "H:2026-12-01T11:30": "chop" }, "D:2026-12-01"), "surge_up");
+  assert.equal(roll({ "H:2026-12-01T09:30": "surge_up", "H:2026-12-01T10:30": "surge_down" }, "D:2026-12-01"), "chop");
+  // 10-minute calls roll into the hour
+  assert.equal(roll({ "T:2026-12-01T10:30": "breakout", "T:2026-12-01T10:40": "breakout" }, "H:2026-12-01T10:30"), "breakout");
+});
+
+test("precedence, family and where the path has got to", () => {
+  assert.deepEqual(P.ancestors("T:2026-12-01T10:40"), ["H:2026-12-01T10:30", "D:2026-12-01", "W:2026-11-30"]);
+  assert.equal(P.descendants("D:2026-12-01").length, 7 + 6 * 6 + 3);
+  assert.equal(P.ruledBy("T:2026-12-01T10:40", { "D:2026-12-01": { call: "chop", over: true } }), "D:2026-12-01");
+  assert.equal(P.ruledBy("T:2026-12-01T10:40", { "D:2026-12-01": { call: "chop" } }), null);
+  const segs = [{ pts: [{ t: 0, p: 100 }, { t: 390, p: 104 }] }, { pts: [{ t: 780, p: 110 }, { t: 1170, p: 106 }] }];
+  assert.equal(P.priceAt(segs, 195, 100), 102);
+  assert.equal(P.priceAt(segs, 600, 100), 104);
+  assert.equal(P.priceAt(segs, 2000, 100), 106);
+});

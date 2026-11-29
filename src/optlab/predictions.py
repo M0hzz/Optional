@@ -2,7 +2,8 @@
 
 One JSON file (OPTLAB_DATA_DIR, default ~/.local/share/optlab/predictions.json):
     {"tickers": {"SPY": {"D:2026-12-01": {"call": "breakout", "note": "", "at": "...", "history": [...],
-                                           "result": {...}}}}}
+                                           "auto": false, "over": false, "result": {...}}}}}
+    auto: the call was worked out from the smaller calls inside the slot; over: it takes precedence over them.
 Rules the server enforces, so the record stays honest whatever the page does:
   * a call can be set, changed or cleared only before its slot starts (New York time);
   * a result can be saved only after the slot is over, once, and never changed.
@@ -89,8 +90,35 @@ class Store:
         with self.lock:
             return json.loads(json.dumps(self.data))
 
-    def set_call(self, symbol: str, slot: str, call: str | None, note: str = "") -> dict | None:
+    def set_call(self, symbol: str, slot: str, call: str | None, note: str = "", auto: bool = False,
+                 over: bool = False) -> dict | None:
+        with self.lock:
+            entry = self._set(clean_symbol(symbol), slot, call, note, auto, over)
+            self._save()
+            return entry
+
+    def apply(self, symbol: str, changes: list) -> dict:
+        """Several calls at once (a cascade, or clearing the calls under one that takes precedence), saved together.
+        Each change stands or fails on its own: {"entries": {slot: entry or None}, "errors": {slot: why}}."""
         sym = clean_symbol(symbol)
+        if not isinstance(changes, list) or len(changes) > 400:
+            raise SlotError("Send a list of up to 400 changes.")
+        entries, errors = {}, {}
+        with self.lock:
+            for ch in changes:
+                if not isinstance(ch, dict):
+                    continue
+                slot = str(ch.get("slot") or "")
+                try:
+                    entries[slot] = self._set(sym, slot, ch.get("call"), ch.get("note", ""), ch.get("auto") is True,
+                                              ch.get("over") is True)
+                except MarketError as exc:
+                    errors[slot] = str(exc)
+            if entries:
+                self._save()
+        return {"entries": entries, "errors": errors}
+
+    def _set(self, sym, slot, call, note, auto, over):
         start, _ = bounds(slot)
         if call is not None and call not in CONDITIONS:
             raise SlotError("That isn't one of the seven conditions.")
@@ -98,28 +126,27 @@ class Store:
         now = self.now()
         if now >= start:
             raise SlotError("That slot has started: calls lock when their time begins.")
-        with self.lock:
-            tickers = self.data["tickers"]
-            if sym not in tickers and len(tickers) >= MAX_TICKERS:
-                raise SlotError(f"Up to {MAX_TICKERS} tickers.")
-            slots = tickers.setdefault(sym, {})
-            if slot not in slots and len(slots) >= MAX_SLOTS:
-                raise SlotError("This ticker has too many calls saved.")
-            prev = slots.get(slot)
-            stamp = now.isoformat(timespec="seconds")
-            if call is None and not note:
-                slots.pop(slot, None)
-                if not slots:
-                    tickers.pop(sym, None)
-                entry = None
-            else:
-                history = (prev or {}).get("history", [])
-                if prev and prev.get("call") != call:
-                    history = (history + [{"call": prev.get("call"), "at": prev.get("at")}])[-20:]
-                entry = {"call": call, "note": note, "at": stamp, "history": history}
-                slots[slot] = entry
-            self._save()
-            return entry
+        tickers = self.data["tickers"]
+        if sym not in tickers and len(tickers) >= MAX_TICKERS:
+            raise SlotError(f"Up to {MAX_TICKERS} tickers.")
+        slots = tickers.setdefault(sym, {})
+        if slot not in slots and len(slots) >= MAX_SLOTS:
+            raise SlotError("This ticker has too many calls saved.")
+        prev = slots.get(slot)
+        stamp = now.isoformat(timespec="seconds")
+        if call is None and not note:
+            slots.pop(slot, None)
+            if not slots:
+                tickers.pop(sym, None)
+            entry = None
+        else:
+            history = (prev or {}).get("history", [])
+            if prev and prev.get("call") != call:
+                history = (history + [{"call": prev.get("call"), "at": prev.get("at")}])[-20:]
+            entry = {"call": call, "note": note, "at": stamp, "history": history,
+                     "auto": bool(auto and call), "over": bool(over and call and slot[0] in "WDH")}
+            slots[slot] = entry
+        return entry
 
     def set_result(self, symbol: str, slot: str, result: dict) -> dict:
         sym = clean_symbol(symbol)

@@ -123,6 +123,8 @@
           <li><b>Locking:</b> you can change a call until its slot starts. After that it's locked, and once it's over its result is saved for good.</li>
           <li><b>Levels:</b> each slot is judged against the nearest resistance above and support below its opening price, found only from bars before it started (daily bars for weeks and days, 15-minute bars for hours, 5-minute bars for 10 minutes).</li>
           <li><b>RESISTANCE BREAKS</b> closes above resistance. <b>REJECTED AT RESISTANCE</b> reaches it (within half the level's tolerance) and closes below. <b>SUPPORT BREAKS</b> and <b>BOUNCE OFF SUPPORT</b> the same on support. <b>VOLUME SPIKE ▲ / ▼</b> trades at least twice the normal volume for that slot and closes up / down. <b>CHOP</b> is none of these. Several can be true at once; your call hits if it's one of them.</li>
+          <li><b>↑ FROM INSIDE:</b> fill in smaller slots and the bigger slots above follow them: their path, judged against the bigger slot's own levels (10 minutes roll into the hour, hours into the day, days into the week). A bigger slot that has started is locked and doesn't change.</li>
+          <li><b>★ PRECEDENCE:</b> pick a call on a slot that's following the calls inside it, or tick TAKES PRECEDENCE, and that call rules: the open calls under it are cleared and stay blocked until you untick it.</li>
           <li><b>⚠</b> on a slot: most of your calls under it point the other way.</li>
           <li><b>FILL EMPTY WITH OPTLAB'S</b> puts optlab's call in the open slots of a row you haven't called. They count as your calls.</li>
         </ul>
