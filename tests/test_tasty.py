@@ -149,14 +149,14 @@ def test_summary_and_expiration_match_what_the_page_reads():
 
 
 def test_server_uses_tastytrade_when_set_up():
-    t = client(FakeAPI(chain_items()))
+    t = client(FakeAPI(chain_items(exp="2030-01-18")))                       # far enough ahead not to expire
     app = create_app(fetch_chain=lambda s: (_ for _ in ()).throw(AssertionError("CBOE must not be asked")),
                      fetch_bars=lambda s, tf="1d": [], tasty=t)
     c = TestClient(app, base_url="http://localhost")
     assert c.get("/api/source").json() == {"options": "tastytrade", "error": None}
     s = c.get("/api/chain/SPY").json()
-    assert s["source"] == "tastytrade" and s["expirations"][0]["date"] == "2026-11-27"
-    e = c.get("/api/chain/SPY/2026-11-27").json()
+    assert s["source"] == "tastytrade" and s["expirations"][0]["date"] == "2030-01-18"
+    e = c.get("/api/chain/SPY/2030-01-18").json()
     assert e["source"] == "tastytrade" and e["calls"] and not e["stale"]
     assert c.get("/api/chain/SPY/2030-01-01").status_code == 502
     off = TestClient(create_app(fetch_chain=lambda s: {}, fetch_bars=lambda s, tf="1d": []), base_url="http://localhost")

@@ -4,6 +4,7 @@ import * as LV from "./levels.js";
 import { PriceChart } from "./chart.js";
 import { createHome } from "./home.js";
 import { createSignals } from "./signals.js";
+import { createPredict } from "./predictui.js";
 import * as DC from "./decide.js";
 import * as V from "./vol.js";
 
@@ -55,6 +56,7 @@ const LIVE_MS = 3000;          // live stock quotes: every 3 s while the page is
 const live = new Map();        // SYM -> latest live quote
 let lastLive = 0, liveBusy = false, liveFailed = false;
 let signals = null;
+let predict = null;
 let chart = null;              // the interactive chart (one canvas, redrawn for whichever tab is on screen)
 
 function newTab(from = {}) {
@@ -73,7 +75,7 @@ function newTab(from = {}) {
 function saveTabs() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      active: view === "home" ? -1 : view === "signals" ? -2 : tabs.indexOf(st), tabs: tabs.map((t) => Object.fromEntries(KEEP.map((k) => [k, t[k]]))),
+      active: view === "home" ? -1 : view === "signals" ? -2 : view === "predict" ? -4 : tabs.indexOf(st), tabs: tabs.map((t) => Object.fromEntries(KEEP.map((k) => [k, t[k]]))),
     }));
   } catch { /* a private window: tabs just aren't remembered */ }
 }
@@ -118,6 +120,18 @@ function showSignals() {
   renderTab();
   signals.seen();
   signals.render();
+  home.render();
+}
+
+function showPredict() {
+  stopPlay();
+  view = "predict";
+  saveTabs();
+  say("");
+  renderTabs();
+  renderTab();
+  predict.refresh();
+  predict.render();
   home.render();
 }
 
@@ -180,6 +194,8 @@ function renderTabs() {
   $("tab-home").setAttribute("aria-selected", view === "home");
   $("tab-signals").classList.toggle("on", view === "signals");
   $("tab-signals").setAttribute("aria-selected", view === "signals");
+  $("tab-predict").classList.toggle("on", view === "predict");
+  $("tab-predict").setAttribute("aria-selected", view === "predict");
   box.replaceChildren(...tabs.map((t, i) => {
     const el = document.createElement("div");
     el.className = `tab${t === st && view === "tab" ? " on" : ""}${t.pick ? (t.pick.isCall ? " call" : " put") : ""}`;
@@ -229,6 +245,14 @@ function say(text, bad = false) {
   m.hidden = !text;
   m.textContent = text || "";
   m.classList.toggle("bad", bad);
+}
+
+// Changes (the prediction center's calls): JSON, with the header the server requires of optlab's own page.
+async function put(path, body) {
+  const r = await fetch(path, { method: "PUT", headers: { "content-type": "application/json", "x-optlab": "1" }, body: JSON.stringify(body) });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(out.error || `The server answered ${r.status}.`);
+  return out;
 }
 
 async function api(path) {
@@ -330,6 +354,7 @@ async function pollNow() {
     }
     await home.refresh();
     await signals.refresh();
+    if (view === "predict" || predict.pending()) await predict.refresh();
     await loadEarnings();
   } catch { failed = true; }
   polling = false;
@@ -392,7 +417,8 @@ function volChip(sym, small = false) {
 // live estimates, the home page, the dock and the signal board all move with it.
 async function livePoll() {
   if (liveBusy || document.hidden) return;
-  const syms = [...new Set([...tabs.filter((t) => t.sym).map((t) => t.sym), ...home.symbols(), ...signals.symbols()])];
+  const syms = [...new Set([...tabs.filter((t) => t.sym).map((t) => t.sym), ...home.symbols(), ...signals.symbols(),
+                            ...(view === "predict" ? predict.symbols() : [])])];
   if (!syms.length) { lastLive = Date.now(); return renderFresh(); }
   liveBusy = true;
   try {
@@ -521,6 +547,7 @@ function clearPick(t) {
 function renderTab() {
   $("home").hidden = view !== "home";
   $("signals").hidden = view !== "signals";
+  $("predict").hidden = view !== "predict";
   if (view !== "tab") {
     for (const id of ["empty", "pick", "hud", "deck", "live"]) $(id).hidden = true;
     $("sym").value = "";
@@ -1199,6 +1226,7 @@ function wire() {
   });
   $("tab-home").addEventListener("click", showHome);
   $("tab-signals").addEventListener("click", showSignals);
+  $("tab-predict").addEventListener("click", showPredict);
   $("copy").addEventListener("click", () => addTab(st));
   for (const [id, side] of [["side-call", "calls"], ["side-put", "puts"]]) {
     $(id).addEventListener("click", () => {
@@ -1329,7 +1357,7 @@ function restore() {
   });
   if (!tabs.length) tabs.push(newTab());
   st = tabs[Math.min(Math.max(saved?.active ?? 0, 0), tabs.length - 1)];
-  view = saved ? ({ "-1": "home", "-2": "signals", "-3": "home" }[saved.active] || "tab") : "home";      // a first visit starts on the home page
+  view = saved ? ({ "-1": "home", "-2": "signals", "-3": "home", "-4": "predict" }[saved.active] || "tab") : "home";      // a first visit starts on the home page
   for (const t of tabs) if (t.sym) t.loading = true;
   renderTabs();
   renderTab();
@@ -1351,10 +1379,15 @@ signals = createSignals({
   tabSymbols: () => tabs.filter((t) => t.sym).map((t) => ({ sym: t.sym, position: !!t.pick })),
   monitorSymbols: () => home.symbols(),
 });
+predict = createPredict({
+  $, api, put, clock: () => DC.marketClock(), livePrice: (s) => live.get(s)?.price ?? null, onPredict: () => view === "predict",
+  defaultTickers: () => [...new Set([...tabs.filter((t) => t.sym).map((t) => t.sym), ...home.symbols()])],
+});
 try { localStorage.removeItem("optlab-sim-cycles-v1"); } catch { /* the scenario tree's saved state, no longer used */ }
 loadSource();
 restore();
 signals.refresh();
+predict.refresh();
 home.refresh().then(() => { lastPoll = Date.now(); renderFresh(); });
 schedulePoll();
 checkVersion();

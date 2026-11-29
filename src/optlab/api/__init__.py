@@ -7,6 +7,8 @@
     GET /api/quotes?symbols=A,B      light quotes for the home page monitor (no option chain needed)
     GET /api/earnings?symbols=A,B    the next earnings report within two weeks (Nasdaq's calendar)
     GET /api/source                  where option quotes come from, and any problem with the Tastytrade login
+    GET /api/predictions             the prediction center's calls and results (PUT .../{symbol}/{slot} to make a
+                                     call before its slot starts; PUT .../{symbol}/{slot}/result once it's over)
     GET /api/version                 changes when a new version is installed: open pages reload themselves
 
 It answers only to localhost and your Tailscale name (OPTLAB_ALLOWED_HOSTS to change), so a web page you
@@ -22,11 +24,12 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Body, FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import market
+from .. import predictions as pred
 from .. import tasty as tasty_mod
 
 PKG = Path(__file__).resolve().parents[1]
@@ -59,7 +62,7 @@ def host_ok(host: str, allowed: list[str]) -> bool:
 
 def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetch_quote=market.fetch_quote,
                fetch_quotes=market.fetch_quotes, fetch_earnings_day=market.fetch_earnings_day, chain_ttl: float = 15, bars_ttl: float = 600, quote_ttl: float = 2,
-               allowed_hosts: list[str] | None = None, tasty=None) -> FastAPI:
+               allowed_hosts: list[str] | None = None, tasty=None, predictions_path: Path | None = None) -> FastAPI:
     """`tasty`: a tasty.Tasty client for live option chains, "auto" to log in with the saved Tastytrade setup if
     there is one (python -m optlab.api does), or None for CBOE's delayed chains."""
     tasty_error = None
@@ -83,6 +86,13 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
     async def guard(request, call_next):
         if not host_ok(request.headers.get("host", ""), allowed):
             return JSONResponse({"error": "This server doesn't answer to that host name."}, 400)
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            # Writes come only from optlab's own page: a custom header (which another site's page can't send without
+            # a CORS permission this server never gives) and, when the browser says where it came from, this host.
+            origin = request.headers.get("origin")
+            same = not origin or origin.split("://", 1)[-1].lower() == request.headers.get("host", "").lower()
+            if request.headers.get("x-optlab") != "1" or not same:
+                return JSONResponse({"error": "Changes are accepted only from optlab's own page."}, 403)
         resp = await call_next(request)
         resp.headers.update({"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                              "X-Frame-Options": "DENY", "Content-Security-Policy": CSP, "Cache-Control": "no-cache"})
@@ -183,6 +193,28 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
                 if sym in want and sym not in out:
                     out[sym] = {"date": d.isoformat(), "when": when}
         return {"earnings": out, "loading": earn["loading"], "days": len(known), "through": days[-1].isoformat()}
+
+    store = pred.Store(predictions_path or pred.default_path())
+
+    @app.get("/api/predictions")
+    def predictions_all():
+        return store.all()
+
+    @app.put("/api/predictions/{symbol}/{slot}")
+    def predictions_set(symbol: str, slot: str, body: dict = Body(...)):
+        try:
+            entry = store.set_call(symbol, slot, body.get("call"), body.get("note", ""))
+        except pred.SlotError as exc:
+            return JSONResponse({"error": str(exc)}, 409)
+        return {"entry": entry}
+
+    @app.put("/api/predictions/{symbol}/{slot}/result")
+    def predictions_result(symbol: str, slot: str, body: dict = Body(...)):
+        try:
+            entry = store.set_result(symbol, slot, body)
+        except pred.SlotError as exc:
+            return JSONResponse({"error": str(exc)}, 409)
+        return {"entry": entry}
 
     @app.get("/api/version")
     def version():

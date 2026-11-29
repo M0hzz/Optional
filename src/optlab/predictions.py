@@ -1,0 +1,172 @@
+"""The prediction center's calls, kept on the server so every device sees the same ones.
+
+One JSON file (OPTLAB_DATA_DIR, default ~/.local/share/optlab/predictions.json):
+    {"tickers": {"SPY": {"D:2026-12-01": {"call": "breakout", "note": "", "at": "...", "history": [...],
+                                           "result": {...}}}}}
+Rules the server enforces, so the record stays honest whatever the page does:
+  * a call can be set, changed or cleared only before its slot starts (New York time);
+  * a result can be saved only after the slot is over, once, and never changed.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+import threading
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from .market import MarketError, clean_symbol
+
+NY = ZoneInfo("America/New_York")
+CONDITIONS = {"breakout", "reject", "breakdown", "bounce", "surge_up", "surge_down", "chop"}
+HOURS = [570, 630, 690, 750, 810, 870, 930]
+SLOT_RE = re.compile(r"^(W|D):(\d{4}-\d{2}-\d{2})$|^(H|T):(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$")
+MAX_TICKERS, MAX_SLOTS, MAX_NOTE = 40, 6000, 500
+
+
+class SlotError(MarketError):
+    """A request about a slot that isn't allowed (bad id, locked, over)."""
+
+
+def bounds(slot: str) -> tuple[datetime, datetime]:
+    """The slot's start and end, New York time."""
+    m = SLOT_RE.match(slot or "")
+    if not m:
+        raise SlotError("That isn't a prediction slot.")
+    if m[1]:
+        day = date.fromisoformat(m[2])
+        if m[1] == "W":
+            if day.weekday() != 0:
+                raise SlotError("A week slot is named by its Monday.")
+            start, end_day = day, day + timedelta(days=4)
+        else:
+            if day.weekday() > 4:
+                raise SlotError("Markets are closed on weekends.")
+            start, end_day = day, day
+        return (datetime(start.year, start.month, start.day, 9, 30, tzinfo=NY),
+                datetime(end_day.year, end_day.month, end_day.day, 16, 0, tzinfo=NY))
+    kind, day, minute = m[3], date.fromisoformat(m[4]), int(m[5]) * 60 + int(m[6])
+    if day.weekday() > 4:
+        raise SlotError("Markets are closed on weekends.")
+    ok = minute in HOURS if kind == "H" else (570 <= minute < 960 and minute % 10 == 0)
+    if not ok:
+        raise SlotError("That isn't a prediction slot.")
+    length = 60 if kind == "H" else 10
+    start = datetime(day.year, day.month, day.day, minute // 60, minute % 60, tzinfo=NY)
+    end_min = min(minute + length, 960)
+    return start, datetime(day.year, day.month, day.day, end_min // 60, end_min % 60, tzinfo=NY)
+
+
+class Store:
+    def __init__(self, path: Path, now=lambda: datetime.now(NY)):
+        self.path, self.now = path, now
+        self.lock = threading.Lock()
+        self.data = {"tickers": {}}
+        try:
+            loaded = json.loads(path.read_text())
+            if isinstance(loaded, dict) and isinstance(loaded.get("tickers"), dict):
+                self.data = loaded
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            # keep the unreadable file for a person to look at; start a new one beside it
+            try:
+                path.rename(path.with_suffix(".unreadable.json"))
+            except OSError:
+                pass
+
+    def _save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".predictions-")
+        with os.fdopen(fd, "w") as f:
+            json.dump(self.data, f, separators=(",", ":"))
+        os.replace(tmp, self.path)
+
+    def all(self) -> dict:
+        with self.lock:
+            return json.loads(json.dumps(self.data))
+
+    def set_call(self, symbol: str, slot: str, call: str | None, note: str = "") -> dict | None:
+        sym = clean_symbol(symbol)
+        start, _ = bounds(slot)
+        if call is not None and call not in CONDITIONS:
+            raise SlotError("That isn't one of the seven conditions.")
+        note = str(note or "")[:MAX_NOTE]
+        now = self.now()
+        if now >= start:
+            raise SlotError("That slot has started: calls lock when their time begins.")
+        with self.lock:
+            tickers = self.data["tickers"]
+            if sym not in tickers and len(tickers) >= MAX_TICKERS:
+                raise SlotError(f"Up to {MAX_TICKERS} tickers.")
+            slots = tickers.setdefault(sym, {})
+            if slot not in slots and len(slots) >= MAX_SLOTS:
+                raise SlotError("This ticker has too many calls saved.")
+            prev = slots.get(slot)
+            stamp = now.isoformat(timespec="seconds")
+            if call is None and not note:
+                slots.pop(slot, None)
+                if not slots:
+                    tickers.pop(sym, None)
+                entry = None
+            else:
+                history = (prev or {}).get("history", [])
+                if prev and prev.get("call") != call:
+                    history = (history + [{"call": prev.get("call"), "at": prev.get("at")}])[-20:]
+                entry = {"call": call, "note": note, "at": stamp, "history": history}
+                slots[slot] = entry
+            self._save()
+            return entry
+
+    def set_result(self, symbol: str, slot: str, result: dict) -> dict:
+        sym = clean_symbol(symbol)
+        _, end = bounds(slot)
+        if self.now() < end:
+            raise SlotError("That slot isn't over yet.")
+        clean = _clean_result(result)
+        with self.lock:
+            entry = self.data["tickers"].get(sym, {}).get(slot)
+            if not entry:
+                raise SlotError("There's no call on that slot.")
+            if "result" in entry:                       # results are final: the first one stands
+                return entry
+            if "outcome" in clean:                      # hits are worked out here, not taken from the page
+                clean["hit"] = entry.get("call") in clean["outcome"]
+                if "optlab" in clean:
+                    clean["optlab"]["hit"] = clean["optlab"]["call"] in clean["outcome"]
+            entry["result"] = {**clean, "at": self.now().isoformat(timespec="seconds")}
+            self._save()
+            return entry
+
+
+def _num(v):
+    return round(float(v), 6) if isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e9 else None
+
+
+def _clean_result(r) -> dict:
+    """Only the fields a result has, with the right types: nothing else from the page is stored."""
+    if not isinstance(r, dict):
+        raise SlotError("A result must be an object.")
+    if r.get("closed") or r.get("nodata"):
+        return {"closed": True} if r.get("closed") else {"nodata": True}
+    outcome = [c for c in r.get("outcome") or [] if c in CONDITIONS]
+    if not outcome:
+        raise SlotError("A result needs an outcome.")
+    out = {"outcome": outcome, "hit": bool(r.get("hit")), "chance": _num(r.get("chance")),
+           "bucket": r.get("bucket") if r.get("bucket") in ("near_r", "near_s", "mid") else None}
+    ob = r.get("optlab")
+    if isinstance(ob, dict) and ob.get("call") in CONDITIONS:
+        out["optlab"] = {"call": ob["call"], "p": _num(ob.get("p")), "hit": bool(ob.get("hit"))}
+    lv = r.get("levels") if isinstance(r.get("levels"), dict) else {}
+    out["levels"] = {"R": _num(lv.get("R")), "S": _num(lv.get("S"))}
+    ohlc = r.get("ohlc")
+    if isinstance(ohlc, list) and len(ohlc) == 4:
+        out["ohlc"] = [_num(x) for x in ohlc]
+    return out
+
+
+def default_path() -> Path:
+    return Path(os.environ.get("OPTLAB_DATA_DIR", "~/.local/share/optlab")).expanduser() / "predictions.json"

@@ -30,6 +30,7 @@
   <nav class="tabbar" aria-label="Simulations">
     <button class="tab-home" id="tab-home" role="tab">&#9962; HOME</button>
     <button class="tab-home tab-signals" id="tab-signals" role="tab">&#9873; SIGNALS <small></small></button>
+    <button class="tab-home tab-predict" id="tab-predict" role="tab">&#9678; PREDICT</button>
     <div class="tabs" id="tabs" role="tablist"></div>
     <button class="btn tab-add" id="tab-add">+ NEW TAB</button>
   </nav>
@@ -81,6 +82,50 @@
         </form>
         <p class="hint">Each row compares the anchor with one linked symbol: how tightly they move together (60 days), how much the anchor moves per 1%
           move in the link, who has led over 5 and 20 days, and how far today's move is from what the link implies. Flags mark divergences.</p>
+      </section>
+    </div>
+
+    <div id="predict" class="home" hidden>
+      <section class="panel">
+        <h2><span class="step">&#9678;</span> PREDICTION CENTER <span class="tag">CALLS LOCK WHEN THEIR TIME STARTS</span></h2>
+        <div class="pc-top">
+          <div class="toggles" id="pc-tickers" role="group" aria-label="Tickers"></div>
+          <form id="pc-add" class="pc-add"><input id="pc-add-sym" placeholder="ADD TICKER" maxlength="8" autocomplete="off" aria-label="Add a ticker"><button class="tg">+ ADD</button></form>
+          <button class="tg" id="pc-remove" title="Hide this ticker (only when it has no saved calls)">REMOVE</button>
+          <div class="pc-week">
+            <button class="tg" id="pc-week-prev" aria-label="Earlier week">◀</button>
+            <span class="k" id="pc-week-label"></span>
+            <button class="tg" id="pc-week-next" aria-label="Later week">▶</button>
+            <button class="tg" id="pc-week-now">NOW</button>
+          </div>
+        </div>
+        <p class="pc-msg" id="pc-msg" role="status" hidden></p>
+        <canvas class="pc-chart" id="pc-chart" aria-label="This week: the real price, support and resistance, and the path your calls draw"></canvas>
+        <p class="hint pc-legend"><span class="sw white"></span> real price · <span class="sw pink"></span> your path (dashed until it starts; green or red once judged) · <span class="sw red"></span> resistance · <span class="sw green"></span> support</p>
+        <div class="pc-grid" id="pc-grid"></div>
+        <div class="pc-detail" id="pc-detail"></div>
+      </section>
+
+      <section class="panel">
+        <h2><span class="step">&#10003;</span> HOW YOUR CALLS SCORE
+          <span class="toggles" id="pc-scope"><button class="tg" data-scope="ticker">THIS TICKER</button><button class="tg" data-scope="all">ALL TICKERS</button></span></h2>
+        <div id="pc-score"></div>
+        <p class="hint">CHANCE is how often a guess with no skill would hit: for each of your calls, how often that condition
+          happened on earlier slots of the same size for the same ticker, starting in the same spot (near resistance, near
+          support, or between). OPTLAB is optlab's own call on the same slots (the most frequent condition from there). Beating
+          CHANCE by a few points over many calls is a real edge; a handful of calls proves nothing either way.</p>
+      </section>
+
+      <section class="panel">
+        <h2><span class="step">?</span> HOW CALLS ARE JUDGED</h2>
+        <ul class="hint pc-rules">
+          <li><b>Cascade:</b> a week has 5 days, a day 7 hours (the last is 15:30–16:00), an hour six 10-minute slots. Call any of them. On the chart, the finest calls draw the path: an hour's calls replace its day's shape.</li>
+          <li><b>Locking:</b> you can change a call until its slot starts. After that it's locked, and once it's over its result is saved for good.</li>
+          <li><b>Levels:</b> each slot is judged against the nearest resistance above and support below its opening price, found only from bars before it started (daily bars for weeks and days, 15-minute bars for hours, 5-minute bars for 10 minutes).</li>
+          <li><b>RESISTANCE BREAKS</b> closes above resistance. <b>REJECTED AT RESISTANCE</b> reaches it (within half the level's tolerance) and closes below. <b>SUPPORT BREAKS</b> and <b>BOUNCE OFF SUPPORT</b> the same on support. <b>VOLUME SPIKE ▲ / ▼</b> trades at least twice the normal volume for that slot and closes up / down. <b>CHOP</b> is none of these. Several can be true at once; your call hits if it's one of them.</li>
+          <li><b>⚠</b> on a slot: most of your calls under it point the other way.</li>
+          <li><b>FILL EMPTY WITH OPTLAB'S</b> puts optlab's call in the open slots of a row you haven't called. They count as your calls.</li>
+        </ul>
       </section>
     </div>
 
