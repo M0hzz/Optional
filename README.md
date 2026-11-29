@@ -30,6 +30,9 @@ SUPPORT, VOLUME SPIKE ▲, VOLUME SPIKE ▼, CHOP. Add a note for why (news, sen
   for the same ticker, starting in the same spot (near resistance, near support, or between). That's what a guess with
   no skill would hit; optlab's own call is the most frequent one. The scorecard compares you with both, per timeframe
   and per condition, so you can see where your calls beat chance and where optlab's do better.
+- **The chart** shows two weeks side by side: the week before (shaded: what really happened, and how your calls on it
+  did) and the week you're calling, with the real price up to now. Your path is a dotted gold line; the dot at the end
+  of each call turns green or red once it's judged.
 - **The cascade:** the chart draws the path your calls make through the week (the finest calls win: an hour's calls
   replace its day's shape), over the real price. Fill in smaller slots and each bigger slot above follows them
   (↑ FROM INSIDE): their path, judged against the bigger slot's own levels (breaks first, then touches, then volume

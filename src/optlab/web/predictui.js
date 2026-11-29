@@ -430,6 +430,8 @@ export function createPredict(app) {
   }
 
   // ------------------------------------------------------------------ the chart
+  // Two weeks side by side: the week before (what already happened, and how your calls on it did) and the week you're
+  // calling. Real price in white, your path dotted gold; a dot at the end of each call turns green or red once judged.
   function renderChart() {
     const cv = $("pc-chart"), sym = cfg.sym, d = data.get(sym);
     const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 600, H = cv.clientHeight || 260;
@@ -438,54 +440,83 @@ export function createPredict(app) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     if (!d?.daily) { g.fillStyle = "#7f8fb8"; g.font = "12px monospace"; g.fillText(d?.err || "Loading…", 12, 20); return; }
-    const w = week(), ws = P.parse(w).day, c = app.clock();
-    const actual = (d.m5 || []).filter((b) => P.weekId(b.d.slice(0, 10)) === w)
-      .map((b) => ({ t: P.weekTime(ws, b.d.slice(0, 10), +b.d.slice(11, 13) * 60 + +b.d.slice(14, 16) + 5), p: b.c }));
+    const w = week(), c = app.clock();
+    const weeks = [`W:${P.shiftDay(P.parse(w).day, -7)}`, w];
+    const tOf = (day, minute) => {
+      const i = weeks.indexOf(P.weekId(day));
+      return i < 0 ? null : i * 1950 + P.weekTime(P.parse(weeks[i]).day, day, minute);
+    };
+    // the real price: 5-minute bars where they reach, 15-minute before that
+    const m5days = new Set((d.m5 || []).map((b) => b.d.slice(0, 10)));
+    const bars = [...(d.m15 || []).filter((b) => !m5days.has(b.d.slice(0, 10))), ...(d.m5 || [])]
+      .filter((b) => weeks.includes(P.weekId(b.d.slice(0, 10))))
+      .sort((a, b) => (a.d < b.d ? -1 : 1));
+    const step = (b) => (m5days.has(b.d.slice(0, 10)) ? 5 : 15);
+    const actual = bars.map((b) => ({ day: b.d.slice(0, 10), t: tOf(b.d.slice(0, 10), +b.d.slice(11, 13) * 60 + +b.d.slice(14, 16) + step(b)), p: b.c }));
     const price = app.livePrice(sym) ?? d.m5?.at(-1)?.c ?? d.daily.at(-1).c;
-    const firstOpen = openOf(sym);
-    const P0 = firstOpen(w) ?? price;
-    const segs = P.path(w, callMap(sym), P0, firstOpen, around(sym));
+    const nowT = c.weekday && c.minute >= P.OPEN ? tOf(c.day, Math.min(c.minute, P.CLOSE)) : null;
+    if (nowT != null && actual.length && c.minute < P.CLOSE && actual.at(-1).day === c.day) actual.push({ day: c.day, t: nowT, p: price });
+    const firstOpen = openOf(sym), ar = around(sym), cm = callMap(sym);
+    const segs = weeks.flatMap((wk, i) => {
+      const P0 = firstOpen(wk) ?? (actual.length ? actual.at(-1).p : price);
+      return P.path(wk, cm, P0, firstOpen, ar).map((s) => ({ ...s, pts: s.pts.map((x) => ({ t: x.t + i * 1950, p: x.p })) }));
+    });
     const lv = LV.findLevels(d.daily, 126, price, 2, 0.004);
     const levels = [...lv.resistance.map((x) => ({ p: x.price, r: true })), ...lv.support.map((x) => ({ p: x.price, r: false }))];
     const ys = [...actual.map((x) => x.p), ...segs.flatMap((s) => s.pts.map((x) => x.p)), price, ...levels.map((x) => x.p)];
     let lo = Math.min(...ys), hi = Math.max(...ys);
     const padY = (hi - lo) * 0.08 || price * 0.01; lo -= padY; hi += padY;
-    const L = 8, R = 62, T = 18, B = 22;
-    const X = (t) => L + (t / 1950) * (W - L - R), Y = (p) => T + (1 - (p - lo) / (hi - lo)) * (H - T - B);
+    const L = 8, R = 62, T = 26, B = 22;
+    const X = (t) => L + (t / 3900) * (W - L - R), Y = (p) => T + (1 - (p - lo) / (hi - lo)) * (H - T - B);
     g.font = "10px monospace";
-    // days
-    P.children(w).forEach((id, i) => {
-      const x = X(i * 390);
-      g.strokeStyle = "#1d2750"; g.beginPath(); g.moveTo(x, T); g.lineTo(x, H - B); g.stroke();
-      g.fillStyle = "#7f8fb8"; g.fillText(P.label(id), x + 4, H - 6);
+    // the week before, shaded; week names on top; days along the bottom
+    g.fillStyle = "rgba(127,143,184,0.06)"; g.fillRect(X(0), T, X(1950) - X(0), H - T - B);
+    const narrow = (W - L - R) / 10 < 74;
+    weeks.forEach((wk, i) => {
+      g.fillStyle = i ? "#ffc531" : "#7f8fb8";
+      const now = P.weekId(c.day) === wk && c.weekday;
+      g.fillText(`${now ? "THIS WEEK" : i === 0 ? "WEEK BEFORE" : "WEEK"} · ${P.label(wk).replace("WEEK OF ", "")}`, X(i * 1950) + 4, T - 6);
+      P.children(wk).forEach((id, j) => {
+        const x = X(i * 1950 + j * 390);
+        g.strokeStyle = j ? "#1d2750" : "#2c3a7a"; g.beginPath(); g.moveTo(x, T); g.lineTo(x, H - B); g.stroke();
+        const lab = P.label(id);
+        g.fillStyle = "#7f8fb8"; g.fillText(narrow ? lab[0] + lab.split("/")[1] : lab, x + 3, H - 6);
+      });
     });
     // levels
     for (const l of levels) {
-      g.strokeStyle = l.r ? "rgba(255,77,109,0.55)" : "rgba(125,255,90,0.5)"; g.setLineDash([4, 4]);
+      g.strokeStyle = l.r ? "rgba(255,77,109,0.45)" : "rgba(125,255,90,0.4)"; g.setLineDash([4, 4]);
       g.beginPath(); g.moveTo(L, Y(l.p)); g.lineTo(W - R, Y(l.p)); g.stroke(); g.setLineDash([]);
       g.fillStyle = l.r ? "#ff4d6d" : "#7dff5a"; g.fillText(`${l.r ? "R" : "S"} ${l.p.toFixed(2)}`, W - R + 4, Y(l.p) + 3);
     }
-    // your path: pink while it can still play out, green or red once judged
-    for (const s of segs) {
-      const r = calls(sym)[s.id]?.result;
-      g.strokeStyle = r && !r.closed && !r.nodata ? (r.hit ? "#7dff5a" : "#ff4d6d") : "#ff3df0";
-      g.lineWidth = 2; g.setLineDash(P.stateOf(s.id, c) === "future" ? [6, 4] : []);
-      g.beginPath(); s.pts.forEach((pt, i) => (i ? g.lineTo(X(pt.t), Y(pt.p)) : g.moveTo(X(pt.t), Y(pt.p)))); g.stroke();
-      g.setLineDash([]); g.lineWidth = 1;
-    }
     // what really happened
     if (actual.length) {
-      g.strokeStyle = "#eaf6ff"; g.lineWidth = 1.5; g.beginPath();
-      actual.forEach((pt, i) => (i ? g.lineTo(X(pt.t), Y(pt.p)) : g.moveTo(X(pt.t), Y(pt.p)))); g.stroke(); g.lineWidth = 1;
+      g.strokeStyle = "#eaf6ff"; g.lineWidth = 1.5; g.lineJoin = "round"; g.beginPath();
+      // each day on its own: no line bridging the night, a weekend or a holiday
+      actual.forEach((pt, i) => (i && pt.day === actual[i - 1].day ? g.lineTo(X(pt.t), Y(pt.p)) : g.moveTo(X(pt.t), Y(pt.p)))); g.stroke(); g.lineWidth = 1;
     }
+    // your path: dotted gold (fainter once its time has passed), with a dot at the end of each call
+    g.lineCap = "round";
+    for (const s of segs) {
+      const r = calls(sym)[s.id]?.result, gone = P.stateOf(s.id, c) !== "future";
+      if (r?.closed) continue;                               // a holiday: nothing to draw
+      g.strokeStyle = gone ? "rgba(255,197,49,0.6)" : "#ffc531";
+      g.lineWidth = 2.5; g.setLineDash([0.1, 5]);
+      g.beginPath(); s.pts.forEach((pt, i) => (i ? g.lineTo(X(pt.t), Y(pt.p)) : g.moveTo(X(pt.t), Y(pt.p)))); g.stroke();
+      g.setLineDash([]); g.lineWidth = 1;
+      const end = s.pts.at(-1), judged = r && !r.closed && !r.nodata;
+      g.fillStyle = judged ? (r.hit ? "#7dff5a" : "#ff4d6d") : gone ? "#22e6ff" : "#ffc531";
+      g.beginPath(); g.arc(X(end.t), Y(end.p), judged ? 3.5 : 2.5, 0, 2 * Math.PI); g.fill();
+    }
+    g.lineCap = "butt";
     // now
-    if (c.weekday && P.weekId(c.day) === w) {
-      const x = X(P.weekTime(ws, c.day, c.minute));
+    if (nowT != null) {
+      const x = X(nowT);
       g.strokeStyle = "#22e6ff"; g.beginPath(); g.moveTo(x, T); g.lineTo(x, H - B); g.stroke();
-      g.fillStyle = "#22e6ff"; g.fillText("NOW", x + 3, T - 5);
+      g.fillStyle = "#22e6ff"; g.fillText("NOW", x + 3, T + 10);
     }
-    g.fillStyle = "#eaf6ff"; g.fillText(`${sym} ${price.toFixed(2)}`, L, 12);
-    if (!segs.length) { g.fillStyle = "#7f8fb8"; g.fillText("Make calls below: your path draws here.", L + 110, 12); }
+    g.fillStyle = "#eaf6ff"; g.textAlign = "right"; g.fillText(`${sym} ${price.toFixed(2)}`, W - 6, 12); g.textAlign = "left";
+    if (!segs.length) { g.fillStyle = "#7f8fb8"; g.fillText("Make calls below: your path draws here.", X(1950) + 4, T + 12); }
   }
 
   function render() {
