@@ -65,6 +65,23 @@ def fetch_cboe(symbol: str, get=_get, retries: int = 4, pause: float = 1.5) -> d
     raise MarketError(f"No options found for {sym}. Check the ticker.")
 
 
+SCAN_FIELDS = ("occ", "strike", "bid", "ask", "mid", "iv", "delta", "theta", "volume", "oi")
+
+
+def scan_rows(expirations, side: str, price: float, max_dte: int, band: float = 0.25) -> list[dict]:
+    """One side's contracts across every expiration up to max_dte, for the scanner: strikes within `band` of the
+    price, with a quote to buy at. Each row carries its expiration and days left."""
+    out = []
+    for e in expirations:
+        if e["dte"] < 0 or e["dte"] > max_dte:
+            continue
+        for r in e[side]:
+            if not (r.get("ask") and r["ask"] > 0) or abs(r["strike"] / price - 1) > band:
+                continue
+            out.append({"exp": e["date"], "dte": e["dte"], **{k: r.get(k) for k in SCAN_FIELDS}})
+    return out
+
+
 def _num(v) -> float | None:
     try:
         f = float(v)

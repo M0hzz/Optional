@@ -130,6 +130,10 @@ def test_routes(client):
     page = client.get("/")
     assert page.status_code == 200 and "script-src 'self'" in page.headers["content-security-policy"]
     assert client.get("/static/sim.js").status_code == 200 and client.get("/static/../market.py").status_code == 404
+    sc = client.get("/api/scan/IWM?side=calls&max_dte=10").json()            # the CBOE chain, flattened
+    assert sc["source"] == "cboe" and [(x["exp"], x["strike"]) for x in sc["rows"]] == [("2026-11-17", 280.0)]
+    assert len(client.get("/api/scan/IWM?side=calls&max_dte=60").json()["rows"]) == 2      # + the Dec expiration
+    assert client.get("/api/scan/IWM?side=puts&max_dte=60").json()["rows"][0]["delta"] == -0.6
 
 
 def test_timeframes(client):

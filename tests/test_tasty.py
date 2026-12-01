@@ -161,3 +161,25 @@ def test_server_uses_tastytrade_when_set_up():
     assert c.get("/api/chain/SPY/2030-01-01").status_code == 502
     off = TestClient(create_app(fetch_chain=lambda s: {}, fetch_bars=lambda s, tf="1d": []), base_url="http://localhost")
     assert off.get("/api/source").json()["options"] == "cboe"
+
+
+def test_scan_across_expirations():
+    from datetime import timedelta
+    near, far = (date.today() + timedelta(days=7)).isoformat(), (date.today() + timedelta(days=200)).isoformat()
+    t = client(FakeAPI(chain_items(exp=near) + chain_items(exp=far)))
+    c = TestClient(create_app(fetch_chain=lambda s: {}, fetch_bars=lambda s, tf="1d": [], tasty=t), base_url="http://localhost")
+    r = c.get("/api/scan/SPY?side=puts&max_dte=30").json()
+    assert r["source"] == "tastytrade" and r["side"] == "puts" and r["rows"]
+    assert {x["exp"] for x in r["rows"]} == {near}, "the 200-day expiration is past the cutoff"
+    assert all(abs(x["strike"] / SPOT - 1) <= 0.25 and x["ask"] > 0 for x in r["rows"])
+    atm = next(x for x in r["rows"] if x["strike"] == 600)
+    assert atm["delta"] < 0 and atm["theta"] < 0 and atm["dte"] == 7
+    assert c.get("/api/scan/SPY?side=both").status_code == 502
+
+
+def test_theta_is_a_days_decay():
+    S, K, T, iv = 100, 100, 30 / 365, 0.3
+    day = tasty.bs_price(S, K, T, iv, True) - tasty.bs_price(S, K, T - 1 / 365, iv, True)
+    assert tasty.bs_theta(S, K, T, iv, True) == pytest.approx(-day, rel=0.02)
+    dayp = tasty.bs_price(S, K, T, iv, False) - tasty.bs_price(S, K, T - 1 / 365, iv, False)
+    assert tasty.bs_theta(S, K, T, iv, False) == pytest.approx(-dayp, rel=0.02)

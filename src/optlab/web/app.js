@@ -6,6 +6,7 @@ import { createHome } from "./home.js";
 import { createSignals } from "./signals.js";
 import { createPredict } from "./predictui.js";
 import * as DC from "./decide.js";
+import * as SC from "./scan.js";
 import * as V from "./vol.js";
 
 const $ = (id) => document.getElementById(id);
@@ -14,7 +15,7 @@ const SAVE_KEY = "optlab-sim-tabs-v1";
 const OLD_KEY = "optlab-sim-pick";
 const MAX_TABS = 8;
 const KEEP = ["id", "sym", "side", "budget", "pick", "exp", "horizon", "seed", "scenario", "lever", "levelR", "levelS", "overlays", "osc",
-              "range", "autoR", "autoS", "tf", "hbars"];
+              "range", "autoR", "autoS", "tf", "hbars", "scan"];
 
 // How a tab's timeframe maps onto the simulation: steps per day (spd) and per chart bar (spb). Intraday
 // timeframes run one step per bar and measure a scenario's length in bars (hbars), not days.
@@ -352,6 +353,7 @@ async function pollNow() {
       if (!$("pick").hidden) renderLadder();
       onQuote();
     }
+    if (view === "tab" && st.scan?.open && !st.pick) loadScan();
     await home.refresh();
     await signals.refresh();
     if (view === "predict" || predict.pending()) await predict.refresh();
@@ -379,6 +381,82 @@ async function loadEarnings() {
     const r = await api(`/api/earnings?symbols=${encodeURIComponent(syms.join(","))}`);
     for (const s of syms) { if (r.earnings[s]) earnings.set(s, r.earnings[s]); else if (!r.loading) earnings.delete(s); }
   } catch { /* the calendar is optional: decisions still work without it */ }
+}
+
+// ---------------------------------------------------------------- the scanner (every expiration, price vs delta)
+const scanCfg = (t = st) => (t.scan ||= { open: false, maxDte: 30, minDelta: 0.2, hideLottery: true, sort: "best" });
+
+async function loadScan(force = false) {
+  const t = st, c = scanCfg(t);
+  if (!t.sym || !c.open) return;
+  const key = `${t.sym}|${t.side}|${c.maxDte}`;
+  if (!force && t.scanData?.key === key && Date.now() - t.scanData.at < 20000) return;
+  if (t.scanData?.key !== key) { t.scanData = { key, rows: null, at: 0 }; if (t === st) renderScan(); }
+  try {
+    const r = await api(`/api/scan/${encodeURIComponent(t.sym)}?side=${t.side}&max_dte=${c.maxDte}`);
+    t.scanData = { key, rows: r.rows, source: r.source, stale: r.stale, at: Date.now() };
+  } catch (e) { t.scanData = { key, rows: [], error: e.message, at: Date.now() }; }
+  if (t === st) renderScan();
+}
+
+function renderScan() {
+  const c = scanCfg(), body = $("scan-body");
+  $("scan-toggle").textContent = `${c.open ? "▾" : "▸"} SCAN EVERY EXPIRATION · PRICE VS DELTA`;
+  $("scan-toggle").setAttribute("aria-expanded", c.open);
+  body.hidden = !c.open;
+  if (!c.open) return;
+  for (const b of $("scan-dte").querySelectorAll("button")) b.setAttribute("aria-pressed", +b.dataset.dte === c.maxDte);
+  $("scan-min").value = c.minDelta;
+  $("scan-min-out").textContent = c.minDelta.toFixed(2);
+  $("scan-lot").setAttribute("aria-pressed", c.hideLottery);
+  const sorts = $("scan-sort");
+  if (sorts.querySelectorAll("button").length !== Object.keys(SC.SORTS).length) {
+    sorts.append(...Object.entries(SC.SORTS).map(([k, s]) => {
+      const b = document.createElement("button");
+      b.className = "tg"; b.dataset.sort = k; b.textContent = s.label;
+      b.addEventListener("click", () => { scanCfg().sort = k; saveTabs(); renderScan(); });
+      return b;
+    }));
+  }
+  for (const b of sorts.querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.sort === c.sort);
+  const d = st.scanData, table = $("scan-table");
+  if (!d?.rows) { $("scan-note").textContent = d?.error || "Loading every expiration…"; table.replaceChildren(); return; }
+  const list = SC.scan(d.rows, { budget: st.budget, minDelta: c.minDelta, hideLottery: c.hideLottery, sort: c.sort });
+  const shown = list.slice(0, 60);
+  const exps = new Set(d.rows.map((r) => r.exp)).size;
+  $("scan-note").textContent = d.error ? d.error
+    : `${list.length} ${st.side} under ${money(st.budget, 0)} with delta ${c.minDelta.toFixed(2)}+ across ${exps} expiration${exps === 1 ? "" : "s"}`
+      + `${list.length > shown.length ? `, the first ${shown.length} shown` : ""}`
+      + (c.sort === "best" ? ". Each is the cheapest way to get that much delta: nothing else is both cheaper and moves more." : ".")
+      + (d.source === "cboe" ? " Prices are CBOE's, 15 minutes late." : "");
+  const head = document.createElement("tr");
+  for (const h of ["EXPIRES", "STRIKE", "COST", "DELTA", "PER $1", "PER $100", "DECAY / DAY", "SPREAD", ""]) {
+    const th = document.createElement("th"); th.textContent = h; head.append(th);
+  }
+  const rows = shown.map((r) => {
+    const tr = document.createElement("tr");
+    tr.className = `${r.best ? "best" : ""}${r.lottery ? " lottery" : ""}`;
+    tr.tabIndex = 0;
+    const cells = [`${dateLabel(r.exp)} · ${r.dte}d`, r.strike % 1 ? r.strike.toFixed(2) : String(r.strike), money(r.cost, 0),
+                   r.adelta.toFixed(2), money(r.perMove, 0), money(r.perHundred, 2),
+                   r.decay == null ? "—" : `−${money(r.decay, 0)}`, r.spreadPct == null ? "no bid" : `${r.spreadPct.toFixed(1)}%`,
+                   r.best ? "BEST TRADE-OFF" : r.lottery ? "LOTTERY" : ""];
+    cells.forEach((v, i) => { const td = document.createElement("td"); td.textContent = v; if (i === 8) td.className = "scan-tag"; tr.append(td); });
+    tr.title = `${st.sym} ${r.strike} ${st.side === "calls" ? "call" : "put"} expiring ${r.exp}: tap to pick it.${r.lottery ? " Lottery ticket: " + r.lotteryWhy.join(", ") + "." : ""}`;
+    const open = () => openScanned(r);
+    tr.addEventListener("click", open);
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+    return tr;
+  });
+  table.replaceChildren(head, ...rows);
+}
+
+// Pick a contract from the scanner: load its expiration, then pick it as if from the list.
+async function openScanned(r) {
+  await loadExp(st, r.exp);
+  const row = st.expData?.[st.side]?.find((x) => x.occ === r.occ);
+  if (row) choose(row, st.side === "calls");
+  else say("That contract is no longer quoted. Refresh the scan.", true);
 }
 
 // Where option quotes come from: Tastytrade (live) when a login is set up on the server, else CBOE (15 min late).
@@ -557,6 +635,8 @@ function renderTab() {
   if (st.summary) showLive(st.summary); else $("live").hidden = true;
   $("empty").hidden = !!st.sym || st.loading;
   $("pick").hidden = !st.sym || !!st.pick;
+  renderScan();
+  if (!$("pick").hidden) loadScan();
   $("hud").hidden = $("deck").hidden = !st.pick || !st.contract;
   $("side-call").setAttribute("aria-pressed", st.side === "calls");
   $("side-put").setAttribute("aria-pressed", st.side === "puts");
@@ -648,6 +728,7 @@ function renderLadder() {
   box.dataset.for = key;
   box.scrollTop = keep ?? Math.max(0, mark.offsetTop - box.clientHeight / 2 + 20);   // open at the stock's price
   if (best) box.querySelector(`[data-occ="${best.r.occ}"]`)?.classList.add("best");
+  renderScan();
   $("ladder-hint").textContent = affordable ? `${affordable} of these fit your budget (dimmed ones cost more). "Chance" is how likely the stock reaches the price where one contract nets +$${rulesOf(st).target} at the bid before your exit; "stop" is the same for your −$${rulesOf(st).stop} stop. Hover a row for its reason.`
     : "Nothing here fits that budget. Raise it, or pick a nearer expiration.";
 }
@@ -1235,8 +1316,16 @@ function wire() {
       $("side-put").setAttribute("aria-pressed", side === "puts");
       saveTabs();
       renderLadder();
+      loadScan();
     });
   }
+  $("scan-toggle").addEventListener("click", () => { const c = scanCfg(); c.open = !c.open; saveTabs(); renderScan(); loadScan(); });
+  for (const b of $("scan-dte").querySelectorAll("button")) {
+    b.addEventListener("click", () => { scanCfg().maxDte = +b.dataset.dte; saveTabs(); renderScan(); loadScan(); });
+  }
+  $("scan-min").addEventListener("input", (e) => { scanCfg().minDelta = +e.target.value; renderScan(); });
+  $("scan-min").addEventListener("change", saveTabs);
+  $("scan-lot").addEventListener("click", () => { const c = scanCfg(); c.hideLottery = !c.hideLottery; saveTabs(); renderScan(); });
   $("budget").addEventListener("input", (e) => { st.budget = +e.target.value; renderLadder(); });
   $("budget").addEventListener("change", saveTabs);
   $("change").addEventListener("click", () => {

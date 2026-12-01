@@ -6,6 +6,7 @@
     GET /api/bars/{symbol}           daily bars and the levels the simulator uses
     GET /api/quotes?symbols=A,B      light quotes for the home page monitor (no option chain needed)
     GET /api/earnings?symbols=A,B    the next earnings report within two weeks (Nasdaq's calendar)
+    GET /api/scan/{symbol}           one side's contracts across every expiration up to ?max_dte (the scanner)
     GET /api/source                  where option quotes come from, and any problem with the Tastytrade login
     GET /api/predictions             the prediction center's calls and results (PUT .../{symbol}/{slot} to make a
                                      call before its slot starts; PUT .../{symbol}/{slot}/result once it's over)
@@ -109,6 +110,33 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
     def chain(symbol: str) -> tuple[dict, bool]:
         sym = market.clean_symbol(symbol)
         return chains.get(sym, lambda: market.parse_chain(fetch_chain(sym)))
+
+    scans = market.Cache(20)
+
+    @app.get("/api/scan/{symbol}")
+    def scan(symbol: str, side: str = "calls", max_dte: int = 45):
+        """Calls or puts across every expiration from today to max_dte days (up to 120), strikes within 25% of the
+        price. From Tastytrade the first 10 such expirations are quoted (60 strikes around the price each)."""
+        if side not in ("calls", "puts"):
+            raise market.MarketError("side must be calls or puts.")
+        sym, max_dte = market.clean_symbol(symbol), max(0, min(int(max_dte), 120))
+
+        def build():
+            if tasty:
+                s, _ = live_sums.get(sym, lambda: tasty_mod.summary(tasty, sym))
+                exps = []
+                for e in [x for x in s["expirations"] if 0 <= x["dte"] <= max_dte][:10]:
+                    got, _ = live_exps.get(f"{sym}|{e['date']}", lambda d=e["date"]: tasty_mod.expiration(tasty, sym, d))
+                    exps.append(got)
+                price, source = s["price"], "tastytrade"
+            else:
+                c, _ = chain(sym)
+                exps, price, source = c["expirations"], c["price"], "cboe"
+            return {"symbol": sym, "side": side, "price": price, "source": source, "max_dte": max_dte,
+                    "rows": market.scan_rows(exps, side, price, max_dte)}
+
+        out, stale = scans.get(f"{sym}|{side}|{max_dte}", build)
+        return {**out, "stale": stale}
 
     @app.get("/api/source")
     def source():

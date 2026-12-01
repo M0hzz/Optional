@@ -510,3 +510,23 @@ table.pc-score { border-collapse: collapse; width: 100%; font-size: 12px; }
 .pc-tag.over { color: var(--amber); }
 .pc-cell.ruled { opacity: 0.5; }
 .pc-over { display: flex; gap: 8px; align-items: center; font-size: 11px; color: var(--amber); cursor: pointer; }
+
+/* ------------------------------------------------------------ scanner */
+.scan-toggle { display: block; width: 100%; margin: 6px 0 10px; padding: 8px 12px; text-align: left; font: 800 12px var(--mono); letter-spacing: 0.1em;
+  color: var(--cyan); background: #070c20; border: 1px dashed #2c3a7a; border-radius: 4px; cursor: pointer; }
+.scan-toggle[aria-expanded="true"] { border-style: solid; border-color: var(--cyan); }
+.scan { display: grid; gap: 8px; margin-bottom: 14px; padding: 10px 12px; background: #070c20; border: 1px solid var(--grid); border-radius: 4px; }
+.scan-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.scan .toggles { align-items: center; } .scan .toggles .k, .scan-min .k { display: inline; margin-right: 4px; }
+.scan-min { display: flex; align-items: center; gap: 8px; } .scan-min input { width: 140px; }
+.scan .hint { margin: 0; }
+table.scan-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.scan-table th { position: sticky; top: 0; padding: 4px 8px; text-align: right; font-size: 10px; letter-spacing: 0.1em; color: var(--dim); background: #070c20; }
+.scan-table td { padding: 5px 8px; text-align: right; border-top: 1px dashed var(--grid); white-space: nowrap; }
+.scan-table th:first-child, .scan-table td:first-child { text-align: left; }
+.scan-table tr:not(:first-child) { cursor: pointer; }
+.scan-table tr:not(:first-child):hover, .scan-table tr:focus { background: #111a40; outline: none; }
+.scan-table tr.best td { color: var(--ink); } .scan-table tr.best td.scan-tag { color: var(--lime); font-size: 10px; letter-spacing: 0.08em; }
+.scan-table tr.lottery td { color: var(--dim); } .scan-table tr.lottery td.scan-tag { color: var(--amber); font-size: 10px; }
+.scan-table .sb-wrap, .scan .sb-wrap { max-height: 420px; overflow: auto; }
+@media (max-width: 820px) { .scan-table th:nth-child(6), .scan-table td:nth-child(6), .scan-table th:nth-child(8), .scan-table td:nth-child(8) { display: none; } }

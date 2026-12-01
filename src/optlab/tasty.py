@@ -108,6 +108,19 @@ def implied_vol(price, S, K, T, is_call) -> float | None:
     return (lo + hi) / 2
 
 
+def bs_theta(S, K, T, iv, is_call, r=RATE) -> float | None:
+    """Value lost per calendar day (negative), per share."""
+    if not (iv and T > 0 and S > 0):
+        return None
+    sq = iv * math.sqrt(T)
+    d1 = (math.log(S / K) + (r + iv * iv / 2) * T) / sq
+    d2 = d1 - sq
+    pdf = math.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi)
+    a = -S * pdf * iv / (2 * math.sqrt(T))
+    b = r * K * math.exp(-r * T) * (_ncdf(d2) if is_call else _ncdf(-d2))
+    return (a - b if is_call else a + b) / 365
+
+
 def bs_delta(S, K, T, iv, is_call, r=RATE) -> float | None:
     if not (iv and T > 0 and S > 0):
         return None
@@ -267,7 +280,8 @@ def expiration(t: Tasty, symbol: str, exp: str, today: date | None = None) -> di
         iv = implied_vol(mid, S, r["strike"], T, r["call"]) if mid else None
         (calls if r["call"] else puts).append({
             "occ": r["occ"], "strike": r["strike"], "bid": bid, "ask": ask, "mid": mid, "iv": iv,
-            "delta": round(bs_delta(S, r["strike"], T, iv, r["call"]), 4) if iv else None, "theta": None,
+            "delta": round(bs_delta(S, r["strike"], T, iv, r["call"]), 4) if iv else None,
+            "theta": round(bs_theta(S, r["strike"], T, iv, r["call"]), 4) if iv else None,
             "volume": int(num(field(x, "volume")) or 0), "oi": None})
     return {"symbol": sym, "price": S, "change_pct": u["change_pct"], "as_of": datetime.now().isoformat(timespec="seconds"),
             "source": "tastytrade", "date": exp, "dte": dte, "calls": calls, "puts": puts}

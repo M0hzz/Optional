@@ -45,6 +45,14 @@ SUPPORT, VOLUME SPIKE ▲, VOLUME SPIKE ▼, CHOP. Add a note for why (news, sen
   the same ones. Hour and 10-minute calls are judged from 5-minute bars, which reach back 10 days: keep optlab running
   (or open it) within that time.
 
+**Scan:** on a ticker's tab, SCAN EVERY EXPIRATION lists calls or puts across every expiration up to DAYS OUT
+(7 to 90), within the tab's budget and above a MIN DELTA, with lottery tickets hidden unless you show them. Each row:
+COST (one contract), DELTA, PER $1 (what one contract gains or loses on a $1 move), PER $100 (that for every $100
+spent), DECAY / DAY (what it loses to time each day if nothing else changes) and SPREAD. Sort by BEST TRADE-OFF,
+CHEAPEST, HIGHEST DELTA, MOST PER $100, LEAST DECAY or TIGHTEST SPREAD. BEST TRADE-OFF keeps only the contracts nothing
+else beats on both price and delta (ties go to the one decaying slower). Tap a row to pick it. From Tastytrade the
+first 10 expirations in range are quoted live; from CBOE, all of them, 15 minutes late.
+
 **GO / HOLD / CUT:** set your rules once (target +$50 net, stop −$40, DAY TRADE sells by 15:45 or SWING holds overnight
 until 2 days before expiry; fees per contract if your broker charges them). The contract list then gives every contract
 a verdict and a chance of hitting your target before your exit, and the card on top names the best one with GO or WAIT
