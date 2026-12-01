@@ -174,3 +174,47 @@ test("precedence, family and where the path has got to", () => {
   assert.equal(P.priceAt(segs, 600, 100), 104);
   assert.equal(P.priceAt(segs, 2000, 100), 106);
 });
+
+test("what's ahead restarts from where the real price is now", () => {
+  const w = "W:2026-11-30", around = () => ({ R: 120, S: 80, a: 2, tol: 0.5 });
+  const calls = { "D:2026-11-30": "chop", "D:2026-12-01": "surge_up", "D:2026-12-02": "surge_up" };
+  const plain = P.path(w, calls, 100, () => null, around);
+  assert.equal(plain[1].pts[0].p, 100, "without new data Tuesday follows Monday's predicted end");
+  // it's Monday's close and the price ended at 95: Tuesday onwards starts from 95
+  const re = P.path(w, calls, 100, () => null, around, { rebase: { t: 390, p: 95 } });
+  assert.equal(re[0].pts[0].p, 100, "Monday (already over) stays as it was predicted");
+  assert.equal(re[1].pts[0].p, 95);
+  assert.ok(Math.abs(re[2].pts[0].p - re[1].pts.at(-1).p) < 1e-9, "and the rest chains on from there");
+});
+
+test("drawings: replace what they cover, never the past, and become calls", () => {
+  let d = P.mergeStroke([], [[0, 100], [100, 101], [200, 99], [390, 104]]);
+  assert.equal(d.length, 4);
+  assert.equal(P.valueAt(d, 50), 100.5);
+  assert.equal(P.valueAt(d, 500), null);
+  // redraw from 150 on, with "now" at 120: the part before 120 can't change; backtracking is dropped
+  d = P.mergeStroke(d, [[100, 50], [150, 102], [140, 90], [300, 103], [450, 106]], 120);
+  assert.deepEqual(d.map((x) => x[0]), [0, 100, 150, 300, 450]);
+  assert.equal(d[1][1], 101, "before now: untouched");
+  assert.equal(P.mergeStroke(d, [[500, 1]], 0), d, "a one-point stroke changes nothing");
+  // rebasing: the real price is 99 at t=300 where the drawing says 103
+  assert.ok(Math.abs(P.rebaseFactor(d, { t: 300, p: 99 }) - 99 / 103) < 1e-12);
+  assert.equal(P.rebaseFactor(d, { t: 500, p: 99 }), 1, "nothing ahead: nothing to move");
+  // a drawn Tuesday: from 100 up through resistance at 103
+  const tue = [[390, 100], [500, 101.5], [650, 103.5], [780, 104]];
+  const around = (k, p) => ({ R: 103, S: 97, a: 2, tol: 0.5 });
+  assert.equal(P.fromDrawing("D:2026-12-01", tue, around), "breakout");
+  assert.equal(P.fromDrawing("D:2026-12-01", tue, around, 0.985), "chop", "rebased 1.5% lower it no longer reaches resistance");
+  assert.equal(P.fromDrawing("D:2026-12-01", tue, around, 0.97), "bounce", "3% lower it starts on support and rises: a bounce");
+  assert.equal(P.fromDrawing("D:2026-12-02", tue, around), null, "Wednesday isn't drawn");
+  assert.equal(P.fromDrawing("D:2026-12-01", [[390, 100], [780, 104]], around), null, "too few points inside");
+  assert.equal(P.judgeShape(100, 103, 96.9, 101, { R: 103, S: 97, tol: 0.5 }), "bounce");
+});
+
+test("a drawn slot draws itself: the path skips it and carries on from its end", () => {
+  const w = "W:2026-11-30", around = () => ({ R: 120, S: 80, a: 2, tol: 0.5 });
+  const calls = { "D:2026-11-30": "breakout", "D:2026-12-01": "chop" };
+  const segs = P.path(w, calls, 100, () => null, around, { drawn: (id) => (id === "D:2026-11-30" ? 110 : null) });
+  assert.deepEqual(segs.map((s) => s.id), ["D:2026-12-01"]);
+  assert.equal(segs[0].pts[0].p, 110);
+});

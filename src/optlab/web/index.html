@@ -100,8 +100,15 @@
           </div>
         </div>
         <p class="pc-msg" id="pc-msg" role="status" hidden></p>
+        <div class="pc-tools">
+          <div class="toggles" id="pc-view" role="group" aria-label="Chart view"><span class="k">VIEW</span>
+            <button class="tg" data-view="2w">2 WEEKS</button><button class="tg" data-view="week">WEEK</button><button class="tg" data-view="day">DAY</button></div>
+          <button class="tg" id="pc-draw" title="Drag on the chart, right of NOW, to draw the path you expect">&#9998; DRAW</button>
+          <button class="tg" id="pc-erase" title="Clear your drawing from now on (what's past stays)">ERASE AHEAD</button>
+          <span class="hint" id="pc-draw-hint"></span>
+        </div>
         <canvas class="pc-chart" id="pc-chart" aria-label="The week before and the week you are calling: the real price, support and resistance, and the path your calls draw"></canvas>
-        <p class="hint pc-legend"><span class="sw white"></span> real price · <span class="sw gold"></span> your path (the dot at the end of each call turns green or red once judged) · <span class="sw red"></span> resistance · <span class="sw green"></span> support · left: the week before</p>
+        <p class="hint pc-legend"><span class="sw white"></span> real price · <span class="sw gold"></span> your prediction ahead (restarts from where the price really is) · <span class="sw grey"></span> your prediction once its time has passed (the dot at each call's end turns green or red when judged) · <span class="sw red"></span> resistance · <span class="sw green"></span> support</p>
         <div class="pc-grid" id="pc-grid"></div>
         <div class="pc-detail" id="pc-detail"></div>
       </section>
@@ -125,6 +132,8 @@
           <li><b>RESISTANCE BREAKS</b> closes above resistance. <b>REJECTED AT RESISTANCE</b> reaches it (within half the level's tolerance) and closes below. <b>SUPPORT BREAKS</b> and <b>BOUNCE OFF SUPPORT</b> the same on support. <b>VOLUME SPIKE ▲ / ▼</b> trades at least twice the normal volume for that slot and closes up / down. <b>CHOP</b> is none of these. Several can be true at once; your call hits if it's one of them.</li>
           <li><b>↑ FROM INSIDE:</b> fill in smaller slots and the bigger slots above follow them: their path, judged against the bigger slot's own levels (10 minutes roll into the hour, hours into the day, days into the week). A bigger slot that has started is locked and doesn't change.</li>
           <li><b>★ PRECEDENCE:</b> pick a call on a slot that's following the calls inside it, or tick TAKES PRECEDENCE, and that call rules: the open calls under it are cleared and stay blocked until you untick it.</li>
+          <li><b>As data comes in:</b> predictions whose time has passed turn grey and stay as you made them. Everything still ahead restarts from where the real price is now (the day's close once a day ends), keeping its shape.</li>
+          <li><b>&#9998; DRAW:</b> drag your own path to the right of NOW. Drawing over a stretch replaces it; ERASE AHEAD clears what's ahead (what's past stays). In 2 WEEKS or WEEK view your line sets the day calls it covers; in DAY view, that day's hour and 10-minute calls. Each is read off the line against the slot's own levels (no volume: a drawn line has none) and re-read as the price moves, until the slot starts. Picking a call on a drawn slot replaces that part of the line.</li>
           <li><b>⚠</b> on a slot: most of your calls under it point the other way.</li>
           <li><b>FILL EMPTY WITH OPTLAB'S</b> puts optlab's call in the open slots of a row you haven't called. They count as your calls.</li>
         </ul>

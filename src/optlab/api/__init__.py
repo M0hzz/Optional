@@ -243,6 +243,13 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
         except pred.SlotError as exc:
             return JSONResponse({"error": str(exc)}, 409)
 
+    @app.put("/api/predictions/{symbol}/drawing/{week}")
+    def predictions_drawing(symbol: str, week: str, body: dict = Body(...)):
+        try:
+            return {"drawing": store.set_drawing(symbol, week, body.get("points"))}
+        except pred.SlotError as exc:
+            return JSONResponse({"error": str(exc)}, 409)
+
     @app.put("/api/predictions/{symbol}/{slot}/result")
     def predictions_result(symbol: str, slot: str, body: dict = Body(...)):
         try:

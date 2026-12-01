@@ -13,7 +13,7 @@ const SETUP = { near_r: "starting near resistance", near_s: "starting near suppo
 
 export function createPredict(app) {
   const { $, api, put } = app;
-  let cfg = { tickers: [], sym: null, offset: 0, sel: null, scope: "ticker" };
+  let cfg = { tickers: [], sym: null, offset: 0, sel: null, scope: "ticker", view: "2w" };
   try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { /* defaults */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* private window */ } };
   let store = { tickers: {} }, loaded = false, busy = false, msg = "";
@@ -116,6 +116,10 @@ export function createPredict(app) {
       if (!cfg.sym || !tickers().includes(cfg.sym)) { cfg.sym = tickers()[0] || null; save(); }
       if (app.onPredict() && cfg.sym) await loadBars(cfg.sym);
       await resolveDue();
+      if (app.onPredict() && cfg.sym && data.get(cfg.sym)?.daily) {
+        const ch = drawnChanges(week(), ["D", "H", "T"], { existing: true });
+        if (ch.length) await commit(ch);
+      }
     } catch (e) { msg = e.message; }
     busy = false;
     if (app.onPredict()) render();
@@ -142,6 +146,70 @@ export function createPredict(app) {
   };
   const nowPrice = (sym) => { const d = data.get(sym); return app.livePrice(sym) ?? d?.m5?.at(-1)?.c ?? d?.daily?.at(-1)?.c; };
 
+  // ------------------------------------------------------------------ the real price now, and drawings
+  const drawingOf = (sym, wk) => store.drawings?.[sym]?.[wk]?.points || [];
+  // Where the real price is now, in a week's time: during trading hours now, otherwise the close of the last session.
+  // What's still ahead restarts from here.
+  function realNow(sym, wk) {
+    const d = data.get(sym), price = nowPrice(sym), c = app.clock(), ws = P.parse(wk).day;
+    if (!d || price == null) return null;
+    if (c.weekday && c.minute >= P.OPEN && c.minute < P.CLOSE) return { t: P.weekTime(ws, c.day, c.minute), p: price };
+    const last = d.m5?.at(-1) || d.m15?.at(-1);
+    return last ? { t: P.weekTime(ws, last.d.slice(0, 10), P.CLOSE), p: price } : null;
+  }
+  const slotSpan = (id) => {
+    const ws = P.mondayOf(P.parse(id).day), s = P.startOf(id), e = P.endOf(id);
+    return [P.weekTime(ws, s.day, s.minute), P.weekTime(ws, e.day, e.minute)];
+  };
+  // The options every path of a week is drawn with: restart from the real price, and let drawn slots draw themselves.
+  function pathOpts(sym, wk) {
+    const now = realNow(sym, wk), pts = drawingOf(sym, wk), f = P.rebaseFactor(pts, now), entries = calls(sym);
+    return {
+      rebase: now, factor: f, now,
+      drawn: (id) => {
+        if (!entries[id]?.drawn) return null;
+        if (!pts.length) return null;
+        const t1 = slotSpan(id)[1], v = P.valueAt(pts, Math.min(Math.max(t1, pts[0][0]), pts.at(-1)[0]));   // up to the line's end
+        return v == null ? null : now && t1 > now.t ? v * f : v;
+      },
+    };
+  }
+  // The calls a drawing makes: for the slots of `kinds` it covers (on `day` only, if given), read off the line
+  // against each slot's own levels. Slots it no longer covers lose their drawn call. `existing`: only re-read slots
+  // that already have a drawn call (the price moved; the line moved with it).
+  function drawnChanges(wk, kinds, { day = null, existing = false } = {}) {
+    const sym = cfg.sym, entries = calls(sym), pts = drawingOf(sym, wk), o = pathOpts(sym, wk), ar = around(sym), c = app.clock(), out = [];
+    for (const id of P.descendants(wk)) {
+      const e = entries[id];
+      if (!kinds.includes(P.parse(id).kind) || (day && P.parse(id).day !== day) || (existing && !e?.drawn)) continue;
+      if (P.stateOf(id, c) !== "future" || P.ruledBy(id, entries)) continue;
+      const cond = pts.length ? P.fromDrawing(id, pts, ar, o.factor) : null;
+      if (cond) { if (e?.call !== cond || !e.drawn) out.push({ slot: id, call: cond, drawn: true, note: e?.note || "" }); }
+      else if (e?.drawn) out.push({ slot: id, call: null, note: e.note || "" });
+    }
+    return out;
+  }
+  async function saveDrawing(wk, points) {
+    try {
+      const r = await put(`/api/predictions/${encodeURIComponent(cfg.sym)}/drawing/${encodeURIComponent(wk)}`, { points });
+      store.drawings ||= {};
+      store.drawings[cfg.sym] ||= {};
+      if (r.drawing) store.drawings[cfg.sym][wk] = r.drawing; else delete store.drawings[cfg.sym][wk];
+      return true;
+    } catch (e) { msg = e.message; render(); return false; }
+  }
+  // What's ahead of now, as it's shown (moved to start from the real price): baked in before a change, so old and
+  // new parts of the drawing share one scale.
+  function aheadAsShown(wk) {
+    const pts = drawingOf(cfg.sym, wk), o = pathOpts(cfg.sym, wk), from = Math.max(o.now?.t ?? 0, 0);
+    return { from, pts: pts.filter(([t]) => t >= from).map(([t, p]) => [t, p * o.factor]) };
+  }
+  async function eraseSpan(wk, t0, t1) {
+    const { from, pts } = aheadAsShown(wk);
+    const keep = pts.filter(([t]) => t < Math.max(t0, from) || t > t1);
+    if (keep.length !== pts.length) await saveDrawing(wk, keep);
+  }
+
   // ------------------------------------------------------------------ making calls
   // Save changes together, then let every bigger slot above them follow the calls inside it (unless it has
   // started, or takes precedence).
@@ -159,18 +227,21 @@ export function createPredict(app) {
         const e = entries[a], set = changes.find((c) => c.slot === a);
         if (P.stateOf(a, app.clock()) !== "future" || (set ? set.over : e?.over)) continue;
         if (set && !set.auto) continue;                       // you just set it yourself
-        const segs = P.path(w, Object.fromEntries(Object.entries(after).filter(([k]) => k !== a)), P0, op, ar);
+        const po = pathOpts(sym, w), pts = drawingOf(sym, w);
+        const segs = P.path(w, Object.fromEntries(Object.entries(after).filter(([k]) => k !== a)), P0, op, ar, po);
         const s = P.startOf(a);
         const start = P.priceAt(segs, P.weekTime(P.parse(w).day, s.day, s.minute), P0);
-        const derived = P.rollUp(a, after, start, op, ar);
-        const was = e?.call, wasAuto = !!e?.auto || !e;
+        // where your drawing covers the whole slot, read it straight off the line; else from the calls inside
+        const fd = pts.length ? P.fromDrawing(a, pts, ar, po.factor) : null;
+        const derived = fd ?? P.rollUp(a, after, start, op, ar);
+        const was = e?.call, wasAuto = !!e?.auto || !!e?.drawn || !e;
         if (derived == null) {
-          if (was && e.auto) { changes.push({ slot: a, call: null, note: e.note }); delete after[a]; }
+          if (was && (e.auto || e.drawn)) { changes.push({ slot: a, call: null, note: e.note }); delete after[a]; }
           continue;
         }
         if (was && !wasAuto && derived === was) continue;
-        if (was !== derived || !e?.auto) {
-          changes.push({ slot: a, call: derived, auto: true, note: e?.note || "" });
+        if (was !== derived || !!e?.drawn !== !!fd || (!fd && !e?.auto)) {
+          changes.push({ slot: a, call: derived, auto: !fd, drawn: !!fd, note: e?.note || "" });
           after[a] = derived;
           if (was && !e.auto && was !== derived) msg = `${P.parse(a).kind === "W" ? "" : P.KINDS[P.parse(a).kind] + " "}${P.label(a)} now follows your calls inside it: ${P.COND[derived].short} (was your ${P.COND[was].short}).`;
         }
@@ -193,12 +264,14 @@ export function createPredict(app) {
 
   async function choose(id, call) {
     const e = calls(cfg.sym)[id], under = openUnder(id);
+    const wk = P.weekId(P.parse(id).day), [t0, t1] = slotSpan(id);
+    if (drawingOf(cfg.sym, wk).some(([t]) => t > t0 && t < t1)) await eraseSpan(wk, t0, t1);   // your pick replaces the line there
     if (under.length) {
       const kids = P.KINDS[P.parse(P.children(id)[0]).kind].toLowerCase();
       if (!confirm(`This ${P.KINDS[P.parse(id).kind].toLowerCase()} follows your ${kids} calls inside it. Make ${P.COND[call].name} take precedence and clear the ${under.length} open call${under.length > 1 ? "s" : ""} under it?`)) return;
       return commit([{ slot: id, call, over: true, note: e?.note || "" }, ...under.map((k) => ({ slot: k, call: null }))]);
     }
-    const same = e?.call === call && !e?.auto;
+    const same = e?.call === call && !e?.auto && !e?.drawn;
     return commit([{ slot: id, call: same ? null : call, over: same ? false : !!e?.over, note: e?.note || "" }]);
   }
 
@@ -247,7 +320,8 @@ export function createPredict(app) {
     b.append(el("b", "pc-call", c ? c.short : "—"));
     let sub = "";
     const ruler = P.ruledBy(id, calls(cfg.sym));
-    if (s.e?.auto) b.append(el("i", "pc-tag", "↑ FROM INSIDE"));
+    if (s.e?.drawn) b.append(el("i", "pc-tag", "✎ DRAWN"));
+    else if (s.e?.auto) b.append(el("i", "pc-tag", "↑ FROM INSIDE"));
     if (s.e?.over) b.append(el("i", "pc-tag over", "★ PRECEDENCE"));
     if (s.st === "future" && ruler) { sub = `set by ${P.KINDS[P.parse(ruler).kind]} ★`; b.classList.add("ruled"); }
     else if (s.st === "future") sub = s.read?.call ? `optlab: ${P.COND[s.read.call.call].short} ${pctTxt(s.read.call.p)}` : "open";
@@ -322,6 +396,7 @@ export function createPredict(app) {
     }
     parts.push(el("span", "k", s.st !== "future" || ruler ? "YOUR CALL" : e?.auto ? "YOUR CALL (FOLLOWING THE CALLS INSIDE IT)" : "YOUR CALL (TAP AGAIN TO CLEAR)"), pick);
     if (ruler) parts.push(el("p", "pc-d-warn", `The ${P.KINDS[P.parse(ruler).kind].toLowerCase()} call (${P.label(ruler)}) takes precedence: turn its precedence off to call this.`));
+    if (s.st === "future" && e?.drawn) parts.push(el("p", "hint", "Read off your drawing against this slot's own levels, and re-read as the price moves until the slot starts. Redraw to change it, or pick a call to replace this part of the line."));
     if (s.st === "future" && e?.auto) {
       const kids = P.KINDS[P.parse(P.children(id)[0]).kind].toLowerCase();
       parts.push(el("p", "hint", `Worked out from your ${kids} calls: their path, judged against this ${P.KINDS[kind].toLowerCase()}'s own levels. Change them and this follows; pick a call here to make it take precedence instead (that clears them).`));
@@ -430,8 +505,22 @@ export function createPredict(app) {
   }
 
   // ------------------------------------------------------------------ the chart
-  // Two weeks side by side: the week before (what already happened, and how your calls on it did) and the week you're
-  // calling. Real price in white, your path dotted gold; a dot at the end of each call turns green or red once judged.
+  // ------------------------------------------------------------------ the chart
+  // Two weeks in one time line (0-1950 the week before, 1950-3900 the week you're calling), shown as 2 WEEKS, the WEEK
+  // or one DAY. Real price in white. Your predictions dotted: gold for what's still ahead (restarting from where the
+  // real price is now), grey once their time has passed; a dot at the end of each call turns green or red once judged.
+  let geo = null, stroke = null, drawMode = false;
+  function viewDay() {
+    const days = P.children(week()).map((x) => P.parse(x).day), c = app.clock();
+    const sel = cfg.sel && P.parse(cfg.sel).kind !== "W" ? P.parse(cfg.sel).day : null;
+    return days.includes(sel) ? sel : days.includes(c.day) ? c.day : days[0];
+  }
+  function viewWindow() {
+    if (cfg.view === "week") return [1950, 3900];
+    if (cfg.view === "day") { const i = P.children(week()).indexOf(`D:${viewDay()}`); return [1950 + i * 390, 1950 + (i + 1) * 390]; }
+    return [0, 3900];
+  }
+
   function renderChart() {
     const cv = $("pc-chart"), sym = cfg.sym, d = data.get(sym);
     const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 600, H = cv.clientHeight || 260;
@@ -439,85 +528,176 @@ export function createPredict(app) {
     const g = cv.getContext("2d");
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
-    if (!d?.daily) { g.fillStyle = "#7f8fb8"; g.font = "12px monospace"; g.fillText(d?.err || "Loading…", 12, 20); return; }
-    const w = week(), c = app.clock();
-    const weeks = [`W:${P.shiftDay(P.parse(w).day, -7)}`, w];
+    cv.classList.toggle("drawing", drawMode);
+    for (const b of $("pc-view").querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.view === (cfg.view || "2w"));
+    $("pc-draw").setAttribute("aria-pressed", drawMode);
+    if (!d?.daily) { geo = null; g.fillStyle = "#7f8fb8"; g.font = "12px monospace"; g.fillText(d?.err || "Loading…", 12, 20); return; }
+    const w = week(), c = app.clock(), weeks = [`W:${P.shiftDay(P.parse(w).day, -7)}`, w];
+    const [a, b] = viewWindow();
     const tOf = (day, minute) => {
       const i = weeks.indexOf(P.weekId(day));
       return i < 0 ? null : i * 1950 + P.weekTime(P.parse(weeks[i]).day, day, minute);
     };
     // the real price: 5-minute bars where they reach, 15-minute before that
-    const m5days = new Set((d.m5 || []).map((b) => b.d.slice(0, 10)));
-    const bars = [...(d.m15 || []).filter((b) => !m5days.has(b.d.slice(0, 10))), ...(d.m5 || [])]
-      .filter((b) => weeks.includes(P.weekId(b.d.slice(0, 10))))
-      .sort((a, b) => (a.d < b.d ? -1 : 1));
-    const step = (b) => (m5days.has(b.d.slice(0, 10)) ? 5 : 15);
-    const actual = bars.map((b) => ({ day: b.d.slice(0, 10), t: tOf(b.d.slice(0, 10), +b.d.slice(11, 13) * 60 + +b.d.slice(14, 16) + step(b)), p: b.c }));
-    const price = app.livePrice(sym) ?? d.m5?.at(-1)?.c ?? d.daily.at(-1).c;
-    const nowT = c.weekday && c.minute >= P.OPEN ? tOf(c.day, Math.min(c.minute, P.CLOSE)) : null;
-    if (nowT != null && actual.length && c.minute < P.CLOSE && actual.at(-1).day === c.day) actual.push({ day: c.day, t: nowT, p: price });
-    const firstOpen = openOf(sym), ar = around(sym), cm = callMap(sym);
-    const segs = weeks.flatMap((wk, i) => {
-      const P0 = firstOpen(wk) ?? (actual.length ? actual.at(-1).p : price);
-      return P.path(wk, cm, P0, firstOpen, ar).map((s) => ({ ...s, pts: s.pts.map((x) => ({ t: x.t + i * 1950, p: x.p })) }));
+    const m5days = new Set((d.m5 || []).map((x) => x.d.slice(0, 10)));
+    const bars = [...(d.m15 || []).filter((x) => !m5days.has(x.d.slice(0, 10))), ...(d.m5 || [])]
+      .filter((x) => weeks.includes(P.weekId(x.d.slice(0, 10)))).sort((x, y) => (x.d < y.d ? -1 : 1));
+    const actual = bars.map((x) => ({ day: x.d.slice(0, 10), t: tOf(x.d.slice(0, 10), +x.d.slice(11, 13) * 60 + +x.d.slice(14, 16) + (m5days.has(x.d.slice(0, 10)) ? 5 : 15)), p: x.c }));
+    const price = nowPrice(sym);
+    const open = c.weekday && c.minute >= P.OPEN && c.minute < P.CLOSE;
+    if (open && actual.length && actual.at(-1).day === c.day) actual.push({ day: c.day, t: tOf(c.day, c.minute), p: price });
+    // your predictions, both weeks: called paths and drawings, each split into what's past and what's ahead
+    const firstOpen = openOf(sym), ar = around(sym), cm = callMap(sym), ents = calls(sym);
+    const segs = [], drawn = [];
+    let nowT = null;
+    weeks.forEach((wk, i) => {
+      const o = pathOpts(sym, wk), off = i * 1950;
+      if (o.now && o.now.t >= 0 && o.now.t <= 1950) nowT = o.now.t + off;
+      const P0 = firstOpen(wk) ?? (o.now && o.now.t <= 0 ? o.now.p : price);
+      for (const s of P.path(wk, cm, P0, firstOpen, ar, o)) segs.push({ ...s, pts: s.pts.map((x) => ({ t: x.t + off, p: x.p })) });
+      const pts = drawingOf(sym, wk);
+      if (pts.length) {
+        const cut = o.now?.t ?? -Infinity;
+        const past = pts.filter(([t]) => t <= cut).map(([t, p]) => ({ t: t + off, p }));
+        const ahead = pts.filter(([t]) => t > cut).map(([t, p]) => ({ t: t + off, p: p * o.factor }));
+        if (ahead.length && o.now && o.now.t >= 0) ahead.unshift({ t: o.now.t + off, p: o.now.p });
+        drawn.push({ past, ahead });
+      }
     });
+    if (nowT == null && c.weekday === false && P.weekId(P.shiftDay(c.day, 2)) === w) nowT = 1950;      // weekend: next week ahead
+    const inWin = (t) => t >= a && t <= b;
     const lv = LV.findLevels(d.daily, 126, price, 2, 0.004);
     const levels = [...lv.resistance.map((x) => ({ p: x.price, r: true })), ...lv.support.map((x) => ({ p: x.price, r: false }))];
-    const ys = [...actual.map((x) => x.p), ...segs.flatMap((s) => s.pts.map((x) => x.p)), price, ...levels.map((x) => x.p)];
+    const ys = [...actual.filter((x) => inWin(x.t)).map((x) => x.p), ...segs.flatMap((s) => s.pts.filter((x) => inWin(x.t)).map((x) => x.p)),
+                ...drawn.flatMap((x) => [...x.past, ...x.ahead].filter((y) => inWin(y.t)).map((y) => y.p)), price, ...levels.map((x) => x.p)];
+    if (stroke) ys.push(...stroke.map(([, p]) => p));
     let lo = Math.min(...ys), hi = Math.max(...ys);
-    const padY = (hi - lo) * 0.08 || price * 0.01; lo -= padY; hi += padY;
+    const padY = (hi - lo) * 0.1 || price * 0.01; lo -= padY; hi += padY;
+    if (geo?.hold) ({ lo, hi } = geo);                         // keep the scale still while you draw
     const L = 8, R = 62, T = 26, B = 22;
-    const X = (t) => L + (t / 3900) * (W - L - R), Y = (p) => T + (1 - (p - lo) / (hi - lo)) * (H - T - B);
+    const X = (t) => L + ((t - a) / (b - a)) * (W - L - R), Y = (p) => T + (1 - (p - lo) / (hi - lo)) * (H - T - B);
+    geo = { a, b, lo, hi, L, R, T, B, W, H, nowT, hold: geo?.hold };
     g.font = "10px monospace";
-    // the week before, shaded; week names on top; days along the bottom
-    g.fillStyle = "rgba(127,143,184,0.06)"; g.fillRect(X(0), T, X(1950) - X(0), H - T - B);
-    const narrow = (W - L - R) / 10 < 74;
+    g.save(); g.beginPath(); g.rect(L, 0, W - L - R, H); g.clip();
+    // shading, week names, days or hours
+    if (a < 1950) { g.fillStyle = "rgba(127,143,184,0.06)"; g.fillRect(X(a), T, X(Math.min(1950, b)) - X(a), H - T - B); }
+    if (nowT != null && nowT > a) { g.fillStyle = "rgba(127,143,184,0.05)"; g.fillRect(X(Math.max(a, 1950)), T, X(Math.min(nowT, b)) - X(Math.max(a, 1950)), H - T - B); }
+    const narrow = (W - L - R) / ((b - a) / 390) < 74;
     weeks.forEach((wk, i) => {
-      g.fillStyle = i ? "#ffc531" : "#7f8fb8";
+      if (i * 1950 + 1950 <= a || i * 1950 >= b) return;
       const now = P.weekId(c.day) === wk && c.weekday;
-      g.fillText(`${now ? "THIS WEEK" : i === 0 ? "WEEK BEFORE" : "WEEK"} · ${P.label(wk).replace("WEEK OF ", "")}`, X(i * 1950) + 4, T - 6);
+      g.fillStyle = i ? "#ffc531" : "#7f8fb8";
+      const name = cfg.view === "day" ? P.label(`D:${viewDay()}`) : `${now ? "THIS WEEK" : i === 0 ? "WEEK BEFORE" : "WEEK"} · ${P.label(wk).replace("WEEK OF ", "")}`;
+      g.fillText(name, Math.max(X(i * 1950), L) + 4, T - 8);
       P.children(wk).forEach((id, j) => {
-        const x = X(i * 1950 + j * 390);
-        g.strokeStyle = j ? "#1d2750" : "#2c3a7a"; g.beginPath(); g.moveTo(x, T); g.lineTo(x, H - B); g.stroke();
-        const lab = P.label(id);
-        g.fillStyle = "#7f8fb8"; g.fillText(narrow ? lab[0] + lab.split("/")[1] : lab, x + 3, H - 6);
+        const t = i * 1950 + j * 390;
+        if (t < a - 1 || t > b) return;
+        g.strokeStyle = j ? "#1d2750" : "#2c3a7a"; g.beginPath(); g.moveTo(X(t), T); g.lineTo(X(t), H - B); g.stroke();
+        if (cfg.view !== "day") { const lab = P.label(id); g.fillStyle = "#7f8fb8"; g.fillText(narrow ? lab[0] + lab.split("/")[1] : lab, X(t) + 3, H - 6); }
       });
     });
+    if (cfg.view === "day") {
+      for (const h of P.HOURS) {
+        const t = a + (h - P.OPEN);
+        g.strokeStyle = "#1d2750"; g.beginPath(); g.moveTo(X(t), T); g.lineTo(X(t), H - B); g.stroke();
+        g.fillStyle = "#7f8fb8"; g.fillText(P.hm(h), X(t) + 3, H - 6);
+      }
+    }
     // levels
     for (const l of levels) {
       g.strokeStyle = l.r ? "rgba(255,77,109,0.45)" : "rgba(125,255,90,0.4)"; g.setLineDash([4, 4]);
       g.beginPath(); g.moveTo(L, Y(l.p)); g.lineTo(W - R, Y(l.p)); g.stroke(); g.setLineDash([]);
-      g.fillStyle = l.r ? "#ff4d6d" : "#7dff5a"; g.fillText(`${l.r ? "R" : "S"} ${l.p.toFixed(2)}`, W - R + 4, Y(l.p) + 3);
     }
     // what really happened
     if (actual.length) {
       g.strokeStyle = "#eaf6ff"; g.lineWidth = 1.5; g.lineJoin = "round"; g.beginPath();
-      // each day on its own: no line bridging the night, a weekend or a holiday
       actual.forEach((pt, i) => (i && pt.day === actual[i - 1].day ? g.lineTo(X(pt.t), Y(pt.p)) : g.moveTo(X(pt.t), Y(pt.p)))); g.stroke(); g.lineWidth = 1;
     }
-    // your path: dotted gold (fainter once its time has passed), with a dot at the end of each call
-    g.lineCap = "round";
+    // your predictions
+    const dotted = (pts, color, width = 2.5) => {
+      if (pts.length < 2) return;
+      g.strokeStyle = color; g.lineWidth = width; g.lineCap = "round"; g.setLineDash([0.1, 5]);
+      g.beginPath(); pts.forEach((pt, i) => (i ? g.lineTo(X(pt.t), Y(pt.p)) : g.moveTo(X(pt.t), Y(pt.p)))); g.stroke();
+      g.setLineDash([]); g.lineWidth = 1; g.lineCap = "butt";
+    };
+    const GREY = "rgba(150,160,195,0.65)", GOLD = "#ffc531";
+    for (const x of drawn) { dotted(x.past, GREY); dotted(x.ahead, GOLD); }
     for (const s of segs) {
-      const r = calls(sym)[s.id]?.result, gone = P.stateOf(s.id, c) !== "future";
+      const r = ents[s.id]?.result, gone = P.stateOf(s.id, c) !== "future";
       if (r?.closed) continue;                               // a holiday: nothing to draw
-      g.strokeStyle = gone ? "rgba(255,197,49,0.6)" : "#ffc531";
-      g.lineWidth = 2.5; g.setLineDash([0.1, 5]);
-      g.beginPath(); s.pts.forEach((pt, i) => (i ? g.lineTo(X(pt.t), Y(pt.p)) : g.moveTo(X(pt.t), Y(pt.p)))); g.stroke();
-      g.setLineDash([]); g.lineWidth = 1;
+      dotted(s.pts, gone ? GREY : GOLD);
       const end = s.pts.at(-1), judged = r && !r.closed && !r.nodata;
-      g.fillStyle = judged ? (r.hit ? "#7dff5a" : "#ff4d6d") : gone ? "#22e6ff" : "#ffc531";
+      g.fillStyle = judged ? (r.hit ? "#7dff5a" : "#ff4d6d") : gone ? GREY : GOLD;
       g.beginPath(); g.arc(X(end.t), Y(end.p), judged ? 3.5 : 2.5, 0, 2 * Math.PI); g.fill();
     }
-    g.lineCap = "butt";
-    // now
-    if (nowT != null) {
-      const x = X(nowT);
-      g.strokeStyle = "#22e6ff"; g.beginPath(); g.moveTo(x, T); g.lineTo(x, H - B); g.stroke();
-      g.fillStyle = "#22e6ff"; g.fillText("NOW", x + 3, T + 10);
+    // the line being drawn
+    if (stroke?.length > 1) {
+      g.strokeStyle = "#22e6ff"; g.lineWidth = 2; g.beginPath();
+      stroke.forEach(([t, p], i) => (i ? g.lineTo(X(t + 1950), Y(p)) : g.moveTo(X(t + 1950), Y(p)))); g.stroke(); g.lineWidth = 1;
     }
+    // now
+    if (nowT != null && inWin(nowT)) {
+      g.strokeStyle = "#22e6ff"; g.beginPath(); g.moveTo(X(nowT), T); g.lineTo(X(nowT), H - B); g.stroke();
+      g.fillStyle = "#22e6ff"; g.fillText("NOW", X(nowT) + 3, T + 10);
+    }
+    g.restore();
+    for (const l of levels) { g.fillStyle = l.r ? "#ff4d6d" : "#7dff5a"; g.fillText(`${l.r ? "R" : "S"} ${l.p.toFixed(2)}`, W - R + 4, Y(l.p) + 3); }
     g.fillStyle = "#eaf6ff"; g.textAlign = "right"; g.fillText(`${sym} ${price.toFixed(2)}`, W - 6, 12); g.textAlign = "left";
-    if (!segs.length) { g.fillStyle = "#7f8fb8"; g.fillText("Make calls below: your path draws here.", X(1950) + 4, T + 12); }
+    if (!segs.length && !drawn.length) { g.fillStyle = "#7f8fb8"; g.fillText(drawMode ? "Drag to the right of NOW to draw your path." : "Make calls below, or ✎ DRAW your path.", Math.max(X(1950), L) + 4, T + 24); }
+    $("pc-draw-hint").textContent = drawMode
+      ? (cfg.view === "day" ? "Drawing hours: your line sets this day's hour and 10-minute calls." : "Drawing days: your line sets the day calls it covers. Use DAY view to draw hour by hour.")
+      : "";
   }
+
+  // ------------------------------------------------------------------ drawing
+  function pointAt(ev) {
+    if (!geo) return null;
+    const r = $("pc-chart").getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    const t = geo.a + ((x - geo.L) / (geo.W - geo.L - geo.R)) * (geo.b - geo.a);
+    const p = geo.lo + (1 - (y - geo.T) / (geo.H - geo.T - geo.B)) * (geo.hi - geo.lo);
+    const from = Math.max(1950, geo.nowT ?? 1950);
+    return t < from - 1 ? null : [Math.min(t, 3900) - 1950, p];
+  }
+  async function finishStroke() {
+    const s = stroke;
+    stroke = null;
+    if (geo) geo.hold = false;
+    if (!s || s.length < 2) return render();
+    const wk = week(), { from, pts } = aheadAsShown(wk);
+    if (!(await saveDrawing(wk, P.mergeStroke(pts, s, from)))) return;
+    const ch = cfg.view === "day" ? drawnChanges(wk, ["H", "T"], { day: viewDay() }) : drawnChanges(wk, ["D"]);
+    if (ch.length) await commit(ch); else render();
+  }
+  {
+    const cv = $("pc-chart");
+    cv.addEventListener("pointerdown", (ev) => {
+      if (!drawMode) return;
+      const pt = pointAt(ev);
+      if (!pt) { msg = "Draw to the right of NOW: what's already happened can't be predicted."; return render(); }
+      ev.preventDefault();
+      cv.setPointerCapture(ev.pointerId);
+      geo.hold = true;
+      stroke = [pt];
+    });
+    cv.addEventListener("pointermove", (ev) => {
+      if (!stroke) return;
+      const pt = pointAt(ev), step = (geo.b - geo.a) / Math.max(geo.W - geo.L - geo.R, 1) * 3;      // a point every ~3 px
+      if (pt && pt[0] > stroke.at(-1)[0] + step) { stroke.push(pt); renderChart(); }
+    });
+    cv.addEventListener("pointerup", finishStroke);
+    cv.addEventListener("pointercancel", () => { stroke = null; if (geo) geo.hold = false; render(); });
+  }
+  $("pc-draw").addEventListener("click", () => { drawMode = !drawMode; msg = ""; renderChart(); });
+  $("pc-erase").addEventListener("click", async () => {
+    const wk = week();
+    if (!drawingOf(cfg.sym, wk).length) return;
+    if (!confirm("Erase your drawing from now on? What's already past stays in the record.")) return;
+    if (await saveDrawing(wk, [])) {
+      const ch = drawnChanges(wk, ["D", "H", "T"], { existing: true });
+      if (ch.length) await commit(ch); else render();
+    }
+  });
+  for (const btn of $("pc-view").querySelectorAll("button")) btn.addEventListener("click", () => { cfg.view = btn.dataset.view; save(); renderChart(); });
 
   function render() {
     if (!app.onPredict()) return;

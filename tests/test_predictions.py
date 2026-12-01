@@ -66,10 +66,10 @@ def test_clearing_and_a_broken_file(tmp_path):
     st = pred.Store(tmp_path / "p.json", now=clock)
     st.set_call("IWM", "W:2026-11-30", "bounce")
     st.set_call("IWM", "W:2026-11-30", None)
-    assert st.all() == {"tickers": {}}
+    assert st.all() == {"tickers": {}, "drawings": {}}
     (tmp_path / "bad.json").write_text("{not json")
     fresh = pred.Store(tmp_path / "bad.json", now=clock)
-    assert fresh.all() == {"tickers": {}} and (tmp_path / "bad.unreadable.json").exists()
+    assert fresh.all() == {"tickers": {}, "drawings": {}} and (tmp_path / "bad.unreadable.json").exists()
 
 
 def test_routes_and_the_write_guard(tmp_path):
@@ -106,3 +106,23 @@ def test_batches_cascade_and_precedence(tmp_path):
     assert "T:2026-12-01T11:00" not in st.all()["tickers"]["SPY"]
     with pytest.raises(pred.SlotError):
         st.apply("SPY", "nope")
+
+
+def test_drawings_keep_their_past(tmp_path):
+    clock = Clock(2026, 12, 1, 12, 0)                  # Tuesday 12:00: week time 390 + 150 = 540
+    st = pred.Store(tmp_path / "p.json", now=clock)
+    clock.t = datetime(2026, 11, 29, 12, 0, tzinfo=NY)  # Sunday: the whole week is ahead
+    st.set_drawing("spy", "W:2026-11-30", [[0, 100], [300, 101], [600, 99], [900, 104]])
+    clock.t = datetime(2026, 12, 1, 12, 0, tzinfo=NY)
+    # a redraw from the start: the part before 540 stays, the rest is replaced; junk and backward points are dropped
+    d = st.set_drawing("SPY", "W:2026-11-30", [[0, 50], [560, 98], [550, 97], [700, 96], [800, "x"], [2000, 1]])
+    assert d["points"] == [[0, 100], [300, 101], [560, 98], [700, 96]]
+    assert st.all()["drawings"]["SPY"]["W:2026-11-30"]["points"] == d["points"]
+    assert st.set_drawing("SPY", "W:2026-11-30", []) == {"points": [[0, 100], [300, 101]], "at": d["at"]}, "erasing ahead keeps the past"
+    with pytest.raises(pred.SlotError, match="over"):
+        st.set_drawing("SPY", "W:2026-11-23", [[0, 1], [10, 2]])
+    with pytest.raises(pred.SlotError):
+        st.set_drawing("SPY", "D:2026-12-01", [])
+    assert pred._week_minutes(datetime(2026, 11, 30, 9, 30, tzinfo=NY), datetime(2026, 12, 2, 20, 0, tzinfo=NY)) == 1170
+    e = st.apply("SPY", [{"slot": "D:2026-12-03", "call": "breakout", "drawn": True}])
+    assert e["entries"]["D:2026-12-03"]["drawn"] is True

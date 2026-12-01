@@ -297,21 +297,81 @@ export function shape(call, P, t0, t1, R, S, a) {
 // The path your calls draw through a week: the finest calls win (an hour's calls replace its day's shape), each
 // day and hour restarting from where the price really opened once it has. Returns one segment per call drawn.
 //   calls {id: cond}; openOf(id) -> the real opening price or null; around(kind, P) -> {R, S, a}
-export function path(week, calls, P0, openOf, around) {
+//   opts.rebase {t, p}: where the real price is now (t in week-time). The first slot starting at or after it starts
+//     there: once new data comes in, what's still ahead follows from where the price really got to.
+//   opts.drawn(id, P) -> the price your drawing reaches at the slot's end, for a slot your drawing covers (it draws
+//     itself), else null.
+export function path(week, calls, P0, openOf, around, opts = {}) {
   const ws = mondayOf(parse(week).day), segs = [];         // any slot can be the root; time is counted from its Monday
   const deep = (id) => !!calls[id] || children(id).some(deep);
+  let rebased = !opts.rebase;
   const walk = (id, P) => {
     P = openOf(id) ?? P;
+    const s = startOf(id), t0 = weekTime(ws, s.day, s.minute);
+    if (!rebased && t0 >= opts.rebase.t) { P = opts.rebase.p; rebased = true; }
+    const own = opts.drawn?.(id, P);
+    if (own != null) return own;
     const kids = children(id);
     if (kids.some(deep)) { for (const k of kids) P = walk(k, P); return P; }
     if (!calls[id]) return P;
-    const s = startOf(id), e = endOf(id), lv = around(parse(id).kind, P);
-    const pts = shape(calls[id], P, weekTime(ws, s.day, s.minute), weekTime(ws, e.day, e.minute), lv.R, lv.S, lv.a);
+    const e = endOf(id), lv = around(parse(id).kind, P);
+    const pts = shape(calls[id], P, t0, weekTime(ws, e.day, e.minute), lv.R, lv.S, lv.a);
     segs.push({ id, call: calls[id], pts });
     return pts.at(-1).p;
   };
   walk(week, P0);
   return segs;
+}
+
+// A price path judged against levels the way a real slot is, without volume (a drawn or worked-out line has none):
+// closes beyond a level first, then touches (both touched: bounce if it ended up, rejection if down), else chop.
+export function judgeShape(O, H, L, C, lv) {
+  const touch = (lv.tol ?? 0) / 2;
+  if (lv.R != null && C > lv.R) return "breakout";
+  if (lv.S != null && C < lv.S) return "breakdown";
+  const rej = lv.R != null && H >= lv.R - touch, bnc = lv.S != null && L <= lv.S + touch;
+  if (rej && bnc) return C >= O ? "bounce" : "reject";
+  if (rej) return "reject";
+  if (bnc) return "bounce";
+  return "chop";
+}
+
+// ------------------------------------------------------------------ drawings
+// A drawing is [[t, p], ...] in its week's time (0 = Monday 09:30, 1950 = Friday 16:00), t increasing.
+export function valueAt(points, t) {
+  if (!points?.length || t < points[0][0] || t > points.at(-1)[0]) return null;
+  for (let i = 1; i < points.length; i++) {
+    const [t1, p1] = points[i];
+    if (t1 >= t) { const [t0, p0] = points[i - 1]; return t1 === t0 ? p1 : p0 + (p1 - p0) * (t - t0) / (t1 - t0); }
+  }
+  return points.at(-1)[1];
+}
+// A new stroke replaces the drawing over the time it covers; nothing before `from` (now) changes. Backtracking in a
+// stroke is dropped, so the line always moves forward in time.
+export function mergeStroke(points, stroke, from = 0) {
+  const fwd = [];
+  for (const [t, p] of stroke) if (t >= from && t <= 1950 && p > 0 && (!fwd.length || t > fwd.at(-1)[0])) fwd.push([t, p]);
+  if (fwd.length < 2) return points || [];
+  const a = fwd[0][0], b = fwd.at(-1)[0];
+  return [...(points || []).filter(([t]) => t < a || t > b || t < from), ...fwd].sort((x, y) => x[0] - y[0]);
+}
+// Moving what's ahead of `now` so it starts where the real price is: the ratio to multiply its future points by.
+export function rebaseFactor(points, now) {
+  if (!points?.length || !now || points.at(-1)[0] <= now.t) return 1;
+  const at = valueAt(points, Math.max(now.t, points[0][0]));
+  return at > 0 ? now.p / at : 1;
+}
+// The call your drawing makes on a slot it covers (from close to its start to close to its end, with a few points
+// inside), judged against the slot's own levels; null where it doesn't cover the slot. `scale` rebases the prices.
+export function fromDrawing(id, points, around, scale = 1) {
+  const ws = mondayOf(parse(id).day), s = startOf(id), e = endOf(id);
+  const t0 = weekTime(ws, s.day, s.minute), t1 = weekTime(ws, e.day, e.minute), slack = 0.1 * (t1 - t0);
+  if (!points?.length || points[0][0] > t0 + slack || points.at(-1)[0] < t1 - slack) return null;
+  const inside = points.filter(([t]) => t >= t0 && t <= t1);
+  if (inside.length < 3) return null;
+  const O = (valueAt(points, t0) ?? inside[0][1]) * scale, C = (valueAt(points, t1) ?? inside.at(-1)[1]) * scale;
+  const ps = [O, C, ...inside.map(([, p]) => p * scale)];
+  return judgeShape(O, Math.max(...ps), Math.min(...ps), C, around(parse(id).kind, O));
 }
 
 // ------------------------------------------------------------------ the cascade: big calls from small ones
@@ -349,13 +409,8 @@ export function rollUp(id, calls, P0, openOf, around) {
   const pts = [{ p: O }, ...segs.flatMap((s) => s.pts)];
   const C = segs.length ? segs.at(-1).pts.at(-1).p : O;
   const H = Math.max(...pts.map((x) => x.p)), L = Math.min(...pts.map((x) => x.p));
-  const lv = around(parse(id).kind, O), touch = (lv.tol ?? 0) / 2;
-  if (lv.R != null && C > lv.R) return "breakout";
-  if (lv.S != null && C < lv.S) return "breakdown";
-  const rej = lv.R != null && H >= lv.R - touch, bnc = lv.S != null && L <= lv.S + touch;
-  if (rej && bnc) return C >= O ? "bounce" : "reject";
-  if (rej) return "reject";
-  if (bnc) return "bounce";
+  const lv = around(parse(id).kind, O), lvl = judgeShape(O, H, L, C, lv);
+  if (lvl !== "chop") return lvl;
   const leaves = segs.map((s) => s.call), up = leaves.filter((c) => c === "surge_up").length;
   const down = leaves.filter((c) => c === "surge_down").length;
   if (up > down && up * 2 >= leaves.length) return "surge_up";

@@ -30,9 +30,15 @@ SUPPORT, VOLUME SPIKE ▲, VOLUME SPIKE ▼, CHOP. Add a note for why (news, sen
   for the same ticker, starting in the same spot (near resistance, near support, or between). That's what a guess with
   no skill would hit; optlab's own call is the most frequent one. The scorecard compares you with both, per timeframe
   and per condition, so you can see where your calls beat chance and where optlab's do better.
-- **The chart** shows two weeks side by side: the week before (shaded: what really happened, and how your calls on it
-  did) and the week you're calling, with the real price up to now. Your path is a dotted gold line; the dot at the end
-  of each call turns green or red once it's judged.
+- **The chart** shows the week before and the week you're calling (VIEW: 2 WEEKS, WEEK or one DAY), with the real
+  price up to now. Your predictions are dotted: gold for what's still ahead, grey once their time has passed (kept as
+  you made them; the dot at the end of each call turns green or red when judged). What's ahead always restarts from
+  where the real price is now (the day's close once a day ends), keeping its shape.
+- **✎ DRAW** your own path: drag to the right of NOW. Drawing over a stretch replaces it; ERASE AHEAD clears what's
+  ahead (what's past stays: the server keeps it as it was). In 2 WEEKS or WEEK view the line sets the day calls it
+  covers; in DAY view, that day's hour and 10-minute calls (✎ DRAWN). Each is read off the line against the slot's own
+  levels, like a real slot but without volume, and re-read as the price moves until the slot starts; bigger slots the
+  line covers are read off it too. Picking a call on a drawn slot replaces that part of the line.
 - **The cascade:** the chart draws the path your calls make through the week (the finest calls win: an hour's calls
   replace its day's shape), over the real price. Fill in smaller slots and each bigger slot above follows them
   (↑ FROM INSIDE): their path, judged against the bigger slot's own levels (breaks first, then touches, then volume
