@@ -672,6 +672,8 @@ function renderTab() {
   renderScan();
   if (!$("pick").hidden) loadScan();
   $("hud").hidden = $("deck").hidden = !st.pick || !st.contract;
+  renderTradeBar();
+  if (!st.pick) chartOnly(); else $("deck").classList.remove("chart-only");
   $("side-call").setAttribute("aria-pressed", st.side === "calls");
   $("side-put").setAttribute("aria-pressed", st.side === "puts");
   $("budget").value = st.budget;
@@ -998,9 +1000,51 @@ function renderSignals(id, closes, when, relVol) {
 }
 
 // ---------------------------------------------------------------- the main redraw
+// Trades sent from SIGNALS → ENTRIES to this tab, as {source, tf, list: [{d, dExit, side, entry, exit, label, good,
+// tp, sl, how}]}: shown on its chart. With no contract picked, the deck shows only its chart.
+function showTrades(sym, trades, focusD = null) {
+  openSymbol(sym);
+  st.trades = trades;
+  st.tradeFocus = focusD ?? trades.list.at(-1)?.d ?? null;
+  st.tradeIdx = Math.max(0, trades.list.findIndex((x) => x.d === st.tradeFocus));
+  if (st.tf !== trades.tf) setTimeframe(trades.tf);
+  else { renderTab(); if (st.contract) paint(); }
+  $("deck").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function chartOnly() {
+  const on = view === "tab" && !st.pick && !!st.trades && st.bars.length > 0;
+  $("deck").classList.toggle("chart-only", on);
+  if (!on) return;
+  $("deck").hidden = false;
+  renderTradeBar();
+  drawChart(chartSeries());
+}
+function renderTradeBar() {
+  const T = st.trades, bar = $("trade-bar");
+  bar.hidden = !T;
+  if (!T) return;
+  const wins = T.list.filter((x) => x.good).length;
+  $("trade-what").textContent = `${T.source}: ${T.list.length} trade${T.list.length === 1 ? "" : "s"} (${wins} up) on ${LV.TF_LABEL[T.tf] || T.tf} bars`
+    + (st.tf !== T.tf ? ` · shown on ${LV.TF_LABEL[st.tf] || st.tf} bars` : "");
+}
+// a bar index for a trade's time: the bar it falls in (a daily-only time counts as that day's close)
+function barAt(bars, d) {
+  const key = d.length === 10 && bars[0]?.d.length > 10 ? `${d}T15:59` : d;
+  let lo = 0, hi = bars.length - 1, out = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (bars[m].d <= key) { out = m; lo = m + 1; } else hi = m - 1; }
+  return out;
+}
+function tradeFocusStep(dir) {
+  const T = st.trades;
+  if (!T?.list.length) return;
+  st.tradeIdx = Math.max(0, Math.min(T.list.length - 1, (st.tradeIdx ?? T.list.length - 1) + dir));
+  st.tradeFocus = T.list[st.tradeIdx].d;
+  if (st.contract) paint(); else chartOnly();
+}
+
 function paint() {
   const c = st.contract, L = st.lever;
-  if (!c) return;
+  if (!c) { chartOnly(); return; }
   const ivMult = 1 + L.iv / 100;
   const val = S.valueAt(c, L.price, L.day, ivMult), pnl = S.pnlAt(c, L.price, L.day, ivMult);
   $("l-price-out").textContent = `${money(L.price)} (${pct(100 * (L.price / st.spot - 1), 1)})`;
@@ -1153,7 +1197,23 @@ function drawChart(view) {
   const bars = st.bars.map((b) => ({ ...b }));
   if (!bars.length) return;
   const u = unit(), hiIdx = bars.length - 1, last = bars[hiIdx];
-  last.c = st.spot; last.h = Math.max(last.h, st.spot); last.l = Math.min(last.l, st.spot);
+  if (st.spot) { last.c = st.spot; last.h = Math.max(last.h, st.spot); last.l = Math.min(last.l, st.spot); }
+  // trades from ENTRIES, placed on this chart's bars; the one in focus centred
+  const T = st.trades, trades = [];
+  let focusView = null;
+  if (T) {
+    for (const x of T.list) {
+      const i = barAt(bars, x.d), j = barAt(bars, x.dExit);
+      if (i < 0 || j < 0) continue;
+      const focus = x.d === st.tradeFocus;
+      trades.push({ i, j, side: x.side, entry: x.entry, exit: x.exit, label: x.label, good: x.good, tp: x.tp, sl: x.sl, how: x.how, focus });
+      if (focus && st.tradeFocus) {
+        const len = Math.max(40, Math.min(160, (j - i) * 4 + 60));
+        focusView = { a: i - len * 0.55, b: i + len * 0.45 };
+      }
+    }
+    if (st.tradeFocus) { st.tradeFocusDone = st.tradeFocus; st.tradeFocus = null; }
+  }
   const story = st.story, roll = st.roll, L = st.lever;
   const toPts = (p, upto) => p.price.slice(0, upto + 1).map((v, i) => ({ s: hiIdx + i / u.spb, p: v }));
   const futureBars = st.scenario && story ? Math.ceil((story.price.length - 1) / u.spb) : Math.ceil(L.day * u.spd / u.spb);
@@ -1181,9 +1241,10 @@ function drawChart(view) {
     story: story ? toPts(story, story.price.length - 1) : null,
     roll: roll ? toPts(roll, roll.upto) : null,
     simBars: roll ? simCandles(roll, roll.upto).map((c) => ({ ...c, s: hiIdx + c.d })) : [],
-    simVol, lever: { s: hiIdx + L.day * u.spd / u.spb, p: L.price }, markers: view.ev,
+    simVol, lever: st.contract ? { s: hiIdx + L.day * u.spd / u.spb, p: L.price } : null, markers: view.ev, trades,
     defaultBars: LV.rangeBars(st.tf, st.range),
-  }, st.view);
+  }, focusView || st.view);
+  if (focusView) st.view = { ...chart.view };
   if (!st.view) st.view = { ...chart.view };
 }
 
@@ -1458,7 +1519,10 @@ function wire() {
       paint();
     });
   }
-  addEventListener("resize", () => { if (st.contract) paint(); });
+  addEventListener("resize", () => { if (st.contract) paint(); else chartOnly(); });
+  $("trade-prev").addEventListener("click", () => tradeFocusStep(-1));
+  $("trade-next").addEventListener("click", () => tradeFocusStep(1));
+  $("trade-clear").addEventListener("click", () => { st.trades = null; renderTab(); if (st.contract) paint(); });
   document.addEventListener("visibilitychange", refreshNow);
   addEventListener("focus", refreshNow);
   addEventListener("online", refreshNow);
@@ -1527,7 +1591,7 @@ winners = createWinners({
   openTimelapse: (sym, d, tf) => { setSigSub("tl"); timelapse.openAt(sym, d, tf); },
 });
 entries = createEntries({
-  $, api, toast, clock: () => DC.marketClock(), rules: () => ({ ...DC.DEFAULT_RULES, ...rules }),
+  $, api, toast, showTrades, clock: () => DC.marketClock(), rules: () => ({ ...DC.DEFAULT_RULES, ...rules }),
   visible: () => view === "signals" && sigSub === "en",
   symbols: () => [...new Set([...tabs.filter((t) => t.sym).map((t) => t.sym), ...home.symbols()])],
 });

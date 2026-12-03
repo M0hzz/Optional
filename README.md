@@ -126,11 +126,11 @@ chance of a winner for calls and puts: ENTER at 10 points above any moment's rat
 the first 70% of the history and picks entries on the last 30%: PASSED THE TEST (with how many picks), TOO FEW PICKS TO
 TELL, or FAILED THE TEST.
 
-**Entries on charts:** SHOW ON CHART under any set on ENTRIES draws its trades on the trigger timeframe's candles
-(FROM WINNERS: its picks on the history it never saw): ▲ call entry, ▼ put entry, ● exit (green gain, red loss) with
-the result, dotted take-profit and stop levels while open, VWAP in cyan. EARLIER / LATER page through; clicking a trade
-in a list centres the chart on it. TAKE PROFIT and STOP LOSS switch those exits off (the trade then runs to the other
-exit, the middle timeframe turning, or the time limit) for every set and for FROM WINNERS' picks.
+**Entries on charts:** SHOW ON … CHART under any set on ENTRIES opens that ticker's tab and draws its trades on the
+tab's own chart, switched to the set's trigger timeframe (FROM WINNERS: its picks on history it never saw): ▲ call
+entry, ▼ put entry, ● exit (green gain, red loss) with the result, dotted take-profit and stop while open. Clicking a
+trade in a list opens the chart centred on it; PREV / NEXT TRADE step through them, CLEAR TRADES removes them. A tab
+with no contract picked shows just its chart. TAKE PROFIT and STOP LOSS switch those exits off for every set.
 
 **1-minute bars** are a timeframe everywhere the others are (tab charts, the home monitor, the signal board, the
 timelapse), covering the last 5 trading days.
