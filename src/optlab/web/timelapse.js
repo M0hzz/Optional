@@ -2,12 +2,12 @@
 // colour on each timeframe and how long each colour lasted. Pure functions; tested with node --test.
 //
 // Every indicator only looks back, so its reading at a past bar is exactly what the board would have shown when that
-// bar closed. The colours use the board's rule (I.stateOf, with its dead band), and VOL is that bar's volume against
+// bar closed. The colours use the board's rule (B.stateOf, with its dead band), and VOL is that bar's volume against
 // normal for it (the same time slot on earlier days for intraday bars; the 20 bars before for daily and weekly),
 // coloured by the bar's direction.
-import * as I from "./ind.js";
+import * as B from "./board.js";
 
-export const KEYS = [...I.BOARD];                     // [key, label]
+export const KEYS = [...B.BOARD];                     // [key, label]
 const TF_MIN = { "1m": 1, "5m": 5, "15m": 15, "1h": 60 };
 // How many of a timeframe's most recent bars the timelapse shows (indicators warm up on all of them).
 export const SHOW = { "1m": 780, "5m": 390, "15m": 260, "1h": 147, "1d": 252, "1w": 156 };
@@ -46,17 +46,17 @@ export function volScores(bars, tf) {
 // change, newest first. The price move of a run is while that colour showed: from the close where the indicator turned
 // it (bar i0) to the close where it changed again (bar i1 + 1), or to the latest close if it still holds.
 export function timeline(bars, tf, show = SHOW[tf] ?? 300) {
-  const closes = bars.map((b) => b.c), ind = I.compute(closes), vol = volScores(bars, tf);
+  const closes = bars.map((b) => b.c), cb = B.computeBoard(bars), vol = volScores(bars, tf);
   const start = Math.max(21, bars.length - show);
   const runs = Object.fromEntries(KEYS.map(([k]) => [k, []]));
   const prev = {};
   for (let i = 21; i < bars.length; i++) {
-    const sc = I.scoresAt(closes, ind, i);
+    const sc = B.boardAt(bars, cb, i);
     if (vol[i]) sc.vol = vol[i];
     for (const [k] of KEYS) {
       const v = sc[k];
       if (!v) continue;
-      const st = I.stateOf(v.s, prev[k] ?? 0);
+      const st = B.stateOf(v.s, prev[k] ?? 0);
       prev[k] = st;
       if (i < start) { runs[k].pre = st; continue; }          // warm-up: only the state carried into the window
       const list = runs[k], last = list.at(-1);

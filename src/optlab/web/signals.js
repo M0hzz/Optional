@@ -1,6 +1,7 @@
 // The signal board and its alert log.
 //
-//   BOARD   one block per ticker, one line per timeframe, one square per indicator (ind.js BOARD and scores):
+//   BOARD   one block per ticker, one line per timeframe, one square per indicator (board.js: VWAP, S&D zones, bias,
+//           EMA 9, volume):
 //           green = bullish, red = bearish, more opaque = stronger; white = neutral.
 //   LOG     every time a square changes colour: when, which ticker, timeframe and indicator, what it was and is now,
 //           and that line's squares at that moment. Saved in the browser (the last 300).
@@ -11,7 +12,7 @@
 // refreshes with the rest of the page (every 15 s while it's open): intraday lines every refresh, daily and weekly
 // every 10 minutes with today's price folded into the last bar. Colours seen when the page was last open are saved,
 // so changes that happened while it was closed are logged when it opens again, marked as found on return.
-import * as I from "./ind.js";
+import * as B from "./board.js";
 import * as V from "./vol.js";
 
 const CFG_KEY = "optlab-sim-signals-v1";
@@ -24,6 +25,9 @@ const TFS = ["1m", "5m", "15m", "1h", "1d", "1w"];
 const ROW_LABEL = { "1m": "1 MIN", "5m": "5 MIN", "15m": "15 MIN", "1h": "HOUR", "1d": "DAY", "1w": "WEEK" };
 const INTRADAY = new Set(["1m", "5m", "15m", "1h"]);
 const WORD = { 1: "GREEN", "-1": "RED", 0: "NEUTRAL" };
+// a square's name (entries logged under squares no longer on the board keep their old key)
+const OLD = { trend: "TREND", short: "EMA 9/21", medium: "SMA 50", long: "SMA 200", momentum: "MACD", rsi: "RSI", bands: "BOLL" };
+const labelOf = (k) => B.BOARD.find(([x]) => x === k)?.[1] ?? `${OLD[k] || String(k).toUpperCase()} (old)`;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } };
@@ -67,15 +71,16 @@ export function createSignals(app) {
   }
 
   // The live price folded into the last bar, so the squares move between bar downloads: on intraday lines it is
-  // the forming bar's close; on daily and weekly lines today's (or this week's) close.
+  // the forming bar's close; on daily and weekly lines today's (or this week's) close, or a new bar for a new day.
   function withQuote(bars, tf, q) {
-    if (!q || !bars.length) return bars.map((b) => b.c);
-    if (INTRADAY.has(tf)) { const c = bars.map((b) => b.c); c[c.length - 1] = q.price; return c; }
-    const closes = bars.map((b) => b.c), last = bars.at(-1).d;
-    const same = tf === "1d" ? last === q.day : weekKey(last) === weekKey(q.day);
-    if (same) closes[closes.length - 1] = q.price;
-    else if (q.day > last) closes.push(q.price);
-    return closes;
+    if (!q || !bars.length) return bars;
+    const out = bars.slice(), last = out.at(-1);
+    const fold = () => { out[out.length - 1] = { ...last, c: q.price, h: Math.max(last.h, q.price), l: Math.min(last.l, q.price) }; };
+    if (INTRADAY.has(tf)) { fold(); return out; }
+    const same = tf === "1d" ? last.d === q.day : weekKey(last.d) === weekKey(q.day);
+    if (same) fold();
+    else if (q.day > last.d) out.push({ d: q.day, o: q.price, h: q.price, l: q.price, c: q.price, v: q.volume || 0 });
+    return out;
   }
 
   async function refresh() {
@@ -107,8 +112,7 @@ export function createSignals(app) {
     for (const sym of syms) for (const tf of cfg.rows) {
       const d = data.get(`${sym}|${tf}`);
       if (!d?.bars?.length) continue;
-      const closes = withQuote(d.bars, tf, quotes.get(sym));
-      d.sc = I.scores(closes);
+      d.sc = B.boardScores(withQuote(d.bars, tf, quotes.get(sym)));
       const vs = V.barScore(d.bars, tf, app.clock(), app.volProfile(sym));     // volume isn't in the closes
       if (vs) d.sc.vol = { s: vs.s, text: vs.text };
       // today's daily bar is downloaded every 10 minutes; the 5-minute pace is fresher
@@ -118,14 +122,14 @@ export function createSignals(app) {
         d.sc.vol = { s: dir * Math.max(0, Math.min(1, (pc.rvol - 1) / 1.5)),
                      text: `${pc.rvol.toFixed(1)}× normal volume for this time of day (${w}), price ${q.change_pct >= 0 ? "up" : "down"} ${Math.abs(q.change_pct).toFixed(2)}% today` };
       }
-      for (const [k] of I.BOARD) {
+      for (const [k] of B.BOARD) {
         const v = d.sc[k];
         if (!v) continue;
         const id = `${sym}|${tf}|${k}`, prev = states[id];
-        const now = I.stateOf(v.s, prev ?? 0);
+        const now = B.stateOf(v.s, prev ?? 0);
         if (prev !== undefined && prev !== now) {
           fresh.push({ t: Date.now(), sym, tf, key: k, from: prev, to: now, s: v.s, text: v.text, late: !firstLook.has(id),
-                       row: Object.fromEntries(I.BOARD.map(([b]) => [b, d.sc[b] ? +d.sc[b].s.toFixed(2) : null])) });
+                       row: Object.fromEntries(B.BOARD.map(([b]) => [b, d.sc[b] ? +d.sc[b].s.toFixed(2) : null])) });
           changed.add(id);
         }
         states[id] = now;
@@ -147,12 +151,12 @@ export function createSignals(app) {
   function square(v, key, changedNow) {
     const sq = el("span", "sq");
     if (!v) { sq.classList.add("na"); sq.title = "not enough history"; return sq; }
-    const st = I.stateOf(v.s, 0);
+    const st = B.stateOf(v.s, 0);
     sq.classList.add(st > 0 ? "g" : st < 0 ? "r" : "w");
     sq.style.setProperty("--a", (st === 0 ? 0.62 + 0.28 * (1 - Math.min(1, Math.abs(v.s) / 0.2)) : 0.3 + 0.7 * Math.min(1, Math.abs(v.s))).toFixed(2));
     if (v.mark) sq.append(el("i", "", v.mark));
     if (changedNow) sq.classList.add("pulse");
-    sq.title = `${I.BOARD.find(([k]) => k === key)[1]}: ${v.text} (score ${v.s >= 0 ? "+" : ""}${v.s.toFixed(2)})`;
+    sq.title = `${labelOf(key)}: ${v.text} (score ${v.s >= 0 ? "+" : ""}${v.s.toFixed(2)})`;
     return sq;
   }
   const squareOf = (s, key) => (s == null ? square(null, key) : square({ s, text: "at the time" }, key));
@@ -160,7 +164,7 @@ export function createSignals(app) {
   function header(extra = 2) {
     const tr = el("tr", "sb-head");
     for (let i = 0; i < extra; i++) tr.append(el("th"));
-    for (const [, label] of I.BOARD) tr.append(el("th", "", label));
+    for (const [, label] of B.BOARD) tr.append(el("th", "", label));
     return tr;
   }
 
@@ -187,7 +191,7 @@ export function createSignals(app) {
         }
         tr.append(el("td", "sb-tf", ROW_LABEL[tf]));
         const d = data.get(`${sym}|${tf}`);
-        for (const [k] of I.BOARD) {
+        for (const [k] of B.BOARD) {
           const td = el("td");
           td.append(d?.sc ? square(d.sc[k], k, justChanged.has(`${sym}|${tf}|${k}`)) : el("span", "sq na", d?.err ? "!" : "…"));
           if (d?.err && !d.sc) td.title = d.err;
@@ -223,7 +227,7 @@ export function createSignals(app) {
         (v) => (v === "*" ? all("syms")() : (filter.syms = toggleIn(filter.syms, v)))),
       group("LINE", [["*", "ALL"], ...tfs.map((t) => [t, ROW_LABEL[t]])], (v) => (v === "*" ? !filter.tfs.length : filter.tfs.includes(v)),
         (v) => (v === "*" ? all("tfs")() : (filter.tfs = toggleIn(filter.tfs, v)))),
-      group("INDICATOR", [["*", "ALL"], ...I.BOARD], (v) => (v === "*" ? !filter.keys.length : filter.keys.includes(v)),
+      group("INDICATOR", [["*", "ALL"], ...B.BOARD], (v) => (v === "*" ? !filter.keys.length : filter.keys.includes(v)),
         (v) => (v === "*" ? all("keys")() : (filter.keys = toggleIn(filter.keys, v)))),
       group("TURNED", [["g", "GREEN"], ["r", "RED"], ["w", "NEUTRAL", "Also log turns to neutral as alerts (toasts and the count on the tab)"]],
         (v) => filter.turned.includes(v), (v) => {
@@ -259,9 +263,9 @@ export function createSignals(app) {
       const td1 = el("td"); td1.append(sym);
       const what = el("td", "lg-what");
       what.append(squareOf(e.from === 0 ? 0 : e.from * 0.6, e.key), el("span", "lg-arrow", "→"), square({ s: e.s, text: e.text }, e.key),
-        el("b", "", `${I.BOARD.find(([k]) => k === e.key)[1]} turned ${WORD[e.to]}`), el("small", "", e.text));
+        el("b", "", `${labelOf(e.key)} turned ${WORD[e.to]}`), el("small", "", e.text));
       tr.append(td0, td1, el("td", "sb-tf", ROW_LABEL[e.tf]), what);
-      for (const [k] of I.BOARD) { const td = el("td"); td.append(squareOf(e.row[k], k)); if (k === e.key) td.classList.add("lg-hit"); tr.append(td); }
+      for (const [k] of B.BOARD) { const td = el("td"); td.append(squareOf(e.row[k], k)); if (k === e.key) td.classList.add("lg-hit"); tr.append(td); }
       table.append(tr);
     }
     $("sb-log").replaceChildren(table);
@@ -292,7 +296,7 @@ export function createSignals(app) {
     for (const e of list.slice(0, 3)) {
       const t = el("button", `toast ${e.to > 0 ? "g" : e.to < 0 ? "r" : "w"}`);
       t.append(square({ s: e.s, text: e.text }, e.key), el("b", "", `${e.sym} · ${ROW_LABEL[e.tf]}`),
-        el("span", "", `${I.BOARD.find(([k]) => k === e.key)[1]} turned ${WORD[e.to]}`));
+        el("span", "", `${labelOf(e.key)} turned ${WORD[e.to]}`));
       t.addEventListener("click", () => { t.remove(); app.showSignals(); });
       box.prepend(t);
       setTimeout(() => t.classList.add("out"), 9000);
@@ -309,7 +313,7 @@ export function createSignals(app) {
 
   function notify(list) {
     if (!cfg.notify || typeof Notification === "undefined" || Notification.permission !== "granted" || !list.length) return;
-    const body = list.slice(0, 4).map((e) => `${e.sym} ${ROW_LABEL[e.tf]}: ${I.BOARD.find(([k]) => k === e.key)[1]} turned ${WORD[e.to]}`).join("\n")
+    const body = list.slice(0, 4).map((e) => `${e.sym} ${ROW_LABEL[e.tf]}: ${labelOf(e.key)} turned ${WORD[e.to]}`).join("\n")
       + (list.length > 4 ? `\n+${list.length - 4} more` : "");
     try { new Notification(list.length === 1 ? "optlab signal" : `optlab: ${list.length} signals`, { body, tag: "optlab-signals" }); } catch { /* not allowed here */ }
   }

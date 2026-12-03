@@ -164,8 +164,12 @@
         <div class="sb-wrap" id="sb-board"></div>
         <p class="hint" id="sb-empty" hidden>No tickers yet. Open a tab with a ticker, or turn on MONITOR &amp; CHAINS.</p>
         <p class="hint">Each square is one indicator on that line's candles. The deeper the colour, the stronger the reading,
-          measured against the ticker's own typical move per candle. TREND averages EMA 9/21, SMA 50, SMA 200 and MACD.
-          RSI marks OB (70+) and OS (30-). Hover a square for its numbers.</p>
+          measured against the ticker's own typical move per candle. VWAP: close above (green) or below (red) the 20-bar
+          moving VWAP. S&amp;D ZONE: inside an unbroken demand zone (green) or supply zone (red). A zone forms when the close
+          crosses VWAP on volume over 1.2&times; its 20-bar average with a body over half the 14-bar ATR: supply from the
+          bar's high + 0.5% down to VWAP, demand from VWAP down to its low &minus; 0.5%; 5 of each kept; a close beyond a zone
+          breaks it. BIAS: more unbroken demand zones than supply (green, BULL) or fewer (red, BEAR). EMA 9: close above or
+          below the 9-period EMA. VOL: volume against normal for that candle, by its direction. Hover a square for its numbers.</p>
       </section>
 
       <section class="panel">

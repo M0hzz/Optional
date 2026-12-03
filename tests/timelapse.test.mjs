@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as TL from "../src/optlab/web/timelapse.js";
 import * as I from "../src/optlab/web/ind.js";
+import * as B from "../src/optlab/web/board.js";
 
 // 120 daily bars: 60 rising, then 60 falling
 const days = Array.from({ length: 120 }, (_, i) => {
@@ -9,22 +10,22 @@ const days = Array.from({ length: 120 }, (_, i) => {
   return { d: `2026-${String(1 + Math.floor(i / 28)).padStart(2, "0")}-${String(1 + (i % 28)).padStart(2, "0")}`, o: c, h: c + 1, l: c - 1, c, v: 1000 };
 });
 
-test("scores at a past bar are what the board showed then", () => {
-  const closes = days.map((b) => b.c), ind = I.compute(closes);
-  assert.deepEqual(I.scoresAt(closes, ind, 80), I.scores(closes.slice(0, 81)));
+test("squares at a past bar are what the board showed then", () => {
+  const cb = B.computeBoard(days);
+  assert.deepEqual(B.boardAt(days, cb, 80), B.boardScores(days.slice(0, 81)));
 });
 
 test("runs of each colour, and every change with how long the colour before lasted", () => {
   const t = TL.timeline(days, "1d", 100);
-  const ema = t.runs.short;
+  const ema = t.runs.ema9;
   assert.ok(ema.length >= 2);
-  assert.equal(ema[0].state, 1, "rising: EMA 9 over 21");
+  assert.equal(ema[0].state, 1, "rising: price over EMA 9");
   assert.equal(ema.at(-1).state, -1, "falling at the end");
   // runs tile the window: each starts the bar after the previous one ends
   for (let j = 1; j < ema.length; j++) assert.equal(ema[j].i0, ema[j - 1].i1 + 1);
   assert.equal(ema[0].i0, t.start);
   assert.equal(ema.at(-1).i1, days.length - 1);
-  const ch = t.changes.filter((c) => c.key === "short");
+  const ch = t.changes.filter((c) => c.key === "ema9");
   assert.equal(ch.length, ema.length - 1, "one change between each pair of runs");
   const last = ch[0];
   assert.equal(last.to, -1);
@@ -91,7 +92,7 @@ test("linked period: one axis for every timeframe", () => {
 
 test("price moves while each colour showed", () => {
   const t = TL.timeline(days, "1d", 100);
-  const ema = t.runs.short, closes = days.map((b) => b.c);
+  const ema = t.runs.ema9, closes = days.map((b) => b.c);
   for (const r of ema) {
     assert.equal(r.p0, closes[r.i0]);
     assert.equal(r.p1, closes[Math.min(r.i1 + 1, closes.length - 1)]);
@@ -99,11 +100,11 @@ test("price moves while each colour showed", () => {
   }
   assert.equal(ema.at(-1).ongoing, true);
   assert.ok(ema[0].move > 0, "the green run while rising made money");
-  const ch = t.changes.find((c) => c.key === "short" && c.after);
+  const ch = t.changes.find((c) => c.key === "ema9" && c.after);
   const before = ema.find((r) => r.i1 + 1 === ch.i);
   assert.equal(ch.after.move, before.move);
   const st = TL.colourStats(t.runs);
-  assert.ok(st.short[1].avg > 0 && st.short[1].n >= 1);
+  assert.ok(st.ema9[1].avg > 0 && st.ema9[1].n >= 1);
   assert.equal(TL.moveText(2.314, 0.3125), "+$2.31 (+0.31%)");
   assert.equal(TL.moveText(-1.5, -0.2), "−$1.50 (−0.20%)");
 });
