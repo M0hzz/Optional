@@ -645,6 +645,7 @@ function clearPick(t) {
 function renderTab() {
   $("home").hidden = view !== "home";
   $("signals").hidden = view !== "signals";
+  renderSigSub();
   $("predict").hidden = view !== "predict";
   if (view !== "tab") {
     for (const id of ["empty", "pick", "hud", "deck", "live"]) $(id).hidden = true;
@@ -1502,6 +1503,7 @@ try { localStorage.removeItem("optlab-sim-cycles-v1"); } catch { /* the scenario
 loadSource();
 restore();
 signals.refresh();
+if (view === "signals" && sigSub === "tl") timelapse.refresh();
 predict.refresh();
 home.refresh().then(() => { lastPoll = Date.now(); renderFresh(); });
 schedulePoll();

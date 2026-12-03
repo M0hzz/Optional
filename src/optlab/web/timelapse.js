@@ -91,3 +91,56 @@ export function lasted(nBars, tf) {
   if (tf === "1w") return `${nBars} week${nBars === 1 ? "" : "s"}`;
   return `${nBars} day${nBars === 1 ? "" : "s"}`;
 }
+
+// ------------------------------------------------------------------ a period shared by every timeframe
+// Linked mode puts every timeframe on one axis: the trading days from `from` to `to` (YYYY-MM-DD, weekdays), each the
+// same width, intraday bars at their time of day. A moment sits at the same place in every block.
+export function tradingDays(from, to) {
+  const out = [];
+  if (!from || !to || from > to) return out;
+  for (let d = new Date(from + "T12:00:00Z"); d.toISOString().slice(0, 10) <= to && out.length < 400; d.setUTCDate(d.getUTCDate() + 1)) {
+    const wd = d.getUTCDay();
+    if (wd > 0 && wd < 6) out.push(d.toISOString().slice(0, 10));
+  }
+  return out;
+}
+const OPEN = 570, DAY = 390;
+// Where a bar starts and ends on the axis (0 = the period's first open, 1 = its last close); null when it's outside.
+export function placeBar(d, tf, days) {
+  const n = days.length;
+  if (!n) return null;
+  const idx = (day) => days.indexOf(day);
+  if (TF_MIN[tf]) {
+    const i = idx(d.slice(0, 10));
+    if (i < 0) return null;
+    const m = +d.slice(11, 13) * 60 + +d.slice(14, 16) - OPEN;
+    return [(i + m / DAY) / n, (i + Math.min(m + TF_MIN[tf], DAY) / DAY) / n];
+  }
+  if (tf === "1d") { const i = idx(d); return i < 0 ? null : [i / n, (i + 1) / n]; }
+  // a weekly bar: its weekdays inside the period
+  const mon = new Date(d + "T12:00:00Z");
+  mon.setUTCDate(mon.getUTCDate() - ((mon.getUTCDay() + 6) % 7));
+  const wk = Array.from({ length: 5 }, (_, k) => { const x = new Date(mon); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); });
+  const inside = wk.map(idx).filter((i) => i >= 0);
+  return inside.length ? [Math.min(...inside) / n, (Math.max(...inside) + 1) / n] : null;
+}
+// A timeline cut to the period: each run's stretch inside it ([x0, x1] on the axis), and the changes inside it.
+export function inPeriod(tl, bars, tf, days) {
+  const runs = {};
+  for (const [k] of KEYS) {
+    runs[k] = [];
+    for (const r of tl.runs[k]) {
+      let x0 = null, x1 = null;
+      for (let i = r.i0; i <= r.i1; i++) {
+        const p = placeBar(bars[i].d, tf, days);
+        if (!p) continue;
+        if (x0 == null) x0 = p[0];
+        x1 = p[1];
+      }
+      if (x0 != null) runs[k].push({ ...r, x0, x1 });
+    }
+  }
+  const changes = tl.changes.filter((c) => placeBar(c.at, tf, days));
+  const covered = bars.some((b) => placeBar(b.d, tf, days));
+  return { runs, changes, covered, first: bars[0]?.d };
+}

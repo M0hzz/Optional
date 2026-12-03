@@ -86,7 +86,10 @@ not a prediction.
 weekly). Each indicator is a strip of colour runs: green, white or red as the board would have shown it when each bar
 closed (rebuilt from the bars, so it doesn't matter whether the page was open), deeper for stronger. On the right, its
 colour now and how long it has held; hover a stretch for when it started and ended. CHANGES lists every change, newest
-first, with how long the colour before it lasted. Lengths are trading time.
+first, with how long the colour before it lasted. Lengths are trading time. Set a PERIOD (TODAY, 2 DAYS, 5 DAYS,
+1 MONTH, or your own FROM and TO dates) to link every timeframe to the same days on one shared axis, so a moment sits
+at the same place in every block (days the market was closed drop out); STANDARD goes back to each timeframe's own
+stretch. A timeframe whose bars don't reach back that far says so.
 
 **1-minute bars** are a timeframe everywhere the others are (tab charts, the home monitor, the signal board, the
 timelapse), covering the last 5 trading days.

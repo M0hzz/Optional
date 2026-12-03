@@ -63,3 +63,28 @@ test("'crossed ... ago' speaks the timeframe's units", () => {
   assert.match(I.readout(up, undefined, "1m").short.text, /crossed \d+ min ago/);
   assert.match(I.readout(up).short.text, /crossed \d+d ago/);
 });
+
+test("linked period: one axis for every timeframe", () => {
+  const days = TL.tradingDays("2026-11-26", "2026-12-01");
+  assert.deepEqual(days, ["2026-11-26", "2026-11-27", "2026-11-30", "2026-12-01"], "weekends left out");
+  // the same moment lands at the same place on every timeframe
+  const m = TL.placeBar("2026-11-27T12:45", "1m", days), h = TL.placeBar("2026-11-27T12:30", "1h", days);
+  assert.ok(Math.abs(m[0] - (1 + 195 / 390) / 4) < 1e-12);
+  assert.ok(h[0] < m[0] && h[1] > m[1], "the hour bar spans the minute bar");
+  assert.deepEqual(TL.placeBar("2026-11-27", "1d", days), [0.25, 0.5]);
+  assert.deepEqual(TL.placeBar("2026-11-23", "1w", days), [0, 0.5], "the week of 11/23: its Thursday and Friday in the period");
+  assert.equal(TL.placeBar("2026-11-25T10:00", "5m", days), null);
+  assert.deepEqual(TL.placeBar("2026-12-01T15:30", "1h", days), [(3 + 360 / 390) / 4, 1], "the last hour ends at the close");
+  // cutting a timeline to the period
+  const bars = [];
+  for (const d of ["2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-30", "2026-12-01"])
+    for (let i = 0; i < 6; i++) bars.push({ d, o: 0, h: 0, l: 0, c: 0, v: 0 });
+  const daily = Array.from({ length: 60 }, (_, i) => ({ d: `2026-${i < 30 ? "10" : "11"}-${String(1 + (i % 30)).padStart(2, "0")}`, o: 100 + i, h: 101 + i, l: 99 + i, c: 100 + i, v: 1000 }));
+  daily.push(...["2026-11-26", "2026-11-27", "2026-11-30", "2026-12-01"].map((d, i) => ({ d, o: 150 - i * 5, h: 151, l: 140, c: 150 - i * 5, v: 1000 })));
+  const tl = TL.timeline(daily, "1d", daily.length);
+  const cut = TL.inPeriod(tl, daily, "1d", days);
+  assert.ok(cut.covered);
+  for (const [k] of TL.KEYS) for (const r of cut.runs[k]) assert.ok(r.x0 >= 0 && r.x1 <= 1 && r.x0 < r.x1);
+  assert.ok(cut.changes.every((c) => days.includes(c.at)));
+  assert.equal(TL.inPeriod(tl, daily, "1d", TL.tradingDays("2027-01-04", "2027-01-08")).covered, false);
+});

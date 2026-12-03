@@ -566,3 +566,8 @@ table.scan-table { width: 100%; border-collapse: collapse; font-size: 12px; }
   .tl-now { font-size: 9px; white-space: normal; }
   .tl-ch { grid-template-columns: 82px 1fr; } .tl-ch .tl-after, .tl-ch small { grid-column: 2; }
 }
+
+.tl-dates { display: flex; gap: 10px; align-items: center; font-size: 10px; letter-spacing: 0.1em; color: var(--dim); }
+.tl-dates input { margin-left: 4px; padding: 3px 6px; font: 12px var(--mono); color: var(--ink); background: #050816; border: 1px solid #2c3a7a; border-radius: 3px; color-scheme: dark; }
+.tl-dates.on input { border-color: var(--cyan); }
+.tl-warn { color: var(--amber) !important; }
