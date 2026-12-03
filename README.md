@@ -99,6 +99,18 @@ percent: from the close where the indicator turned that colour to the close wher
 change log shows the move during the colour that ended, and each indicator's name its average move while green and
 while red.
 
+**Entries:** SIGNALS → ENTRIES suggests when to enter calls or puts with one rule across three timeframes ("big
+decides, small times"). For calls (puts mirror it): 1 DIRECTION on the big timeframe, VWAP and EMA 9 green (STRICT:
+and the zones' bias not BEAR); 2 SETUP on the middle one, a dip to VWAP or into a demand zone in its last 3 closed bars,
+not inside a supply zone; 3 TRIGGER on the small one, VWAP and EMA 9 turning green together without heavy selling
+volume. Sets: SCALP (15m/5m/1m), DAY FAST (1h/5m/1m), DAY (1h/15m/5m), SWING (1d/1h/15m), SWING SLOW (1w/1d/1h), and
+CUSTOM. Each set shows where it stands now (ENTER, GET READY, WAIT, NO TRADE) and how the rule did replayed over every
+bar the app has, using only bars that had closed at each moment: each entry a trade with your GO rules (target, stop,
+15:45 for day trades; out early if the middle timeframe's VWAP turns against you), one contract's dollars being the
+stock's move x delta x 100 (no spread or decay). It lists every entry, wins by hour of the day, and compares the win
+rate with a coin-flip entry (stop / (target + stop): about 44% for +$50 / -$40). With ALERT ME on it pops up when a set
+says ENTER. History is as long as the small timeframe's bars reach (1-minute: 5 days), so small samples say so.
+
 **1-minute bars** are a timeframe everywhere the others are (tab charts, the home monitor, the signal board, the
 timelapse), covering the last 5 trading days.
 

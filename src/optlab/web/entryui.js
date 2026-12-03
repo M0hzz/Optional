@@ -1,0 +1,172 @@
+// SIGNALS → ENTRIES: the entry rule (entry.js) on every timeframe set for one ticker: where it stands now, and how it
+// did when replayed over the bars the app has. Watches the chosen ticker while the page is open and pops up when a set
+// says ENTER.
+import * as E from "./entry.js";
+
+const KEY = "optlab-sim-entries-v1";
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const money = (v) => `${v < 0 ? "−" : "+"}$${Math.abs(v).toFixed(v % 1 && Math.abs(v) < 100 ? 2 : 0)}`;
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const when = (d) => `${MON[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}${d.length > 10 ? " " + d.slice(11, 16) : ""}`;
+const HOW = { target: "hit target", stop: "hit stop", turn: "middle turned", time: "time's up" };
+const sampleWord = (n) => (n < 10 ? "too few to judge" : n < 30 ? "early read" : "fair sample");
+
+export function createEntries(app) {
+  const { $, api } = app;
+  let cfg = { sym: null, delta: 0.5, strict: false, custom: { dir: "1h", setup: "15m", trig: "5m", days: 0 }, alerts: true, open: {} };
+  try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { /* defaults */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* private window */ } };
+  const data = new Map();                // `${sym}|${tf}` -> {series, at, err}
+  const lastCode = new Map();            // `${sym}|${trio}` -> code seen last
+  let busy = false;
+
+  const trios = () => [...E.TRIOS, { id: "custom", name: "CUSTOM", ...cfg.custom }];
+  const nowKey = () => { const c = app.clock(); return E.keyOf(c.day, Math.min(Math.max(c.minute, 0), 1439)); };
+  const ser = (sym) => Object.fromEntries(E.TFS.map((tf) => [tf, data.get(`${sym}|${tf}`)?.series]).filter(([, s]) => s));
+
+  async function refresh() {
+    const syms = app.symbols();
+    if (!cfg.sym || !syms.includes(cfg.sym)) cfg.sym = syms[0] || null;
+    if (!cfg.sym || busy || !(app.visible() || cfg.alerts)) return render();
+    busy = true;
+    const now = Date.now();
+    await Promise.all(E.TFS.map(async (tf) => {
+      const k = `${cfg.sym}|${tf}`, d = data.get(k);
+      if (d && now - d.at < (tf === "1d" || tf === "1w" ? 600000 : 30000)) return;
+      try {
+        const r = await api(`/api/bars/${encodeURIComponent(cfg.sym)}?tf=${tf}`);
+        data.set(k, { series: E.series(r.bars, tf), at: Date.now() });
+      } catch (e) { data.set(k, { ...(d || {}), at: Date.now(), err: e.message }); }
+    }));
+    busy = false;
+    alertOnEntries();
+    render();
+  }
+
+  // A pop-up (and a browser notification, if allowed) the first time a set says ENTER.
+  function alertOnEntries() {
+    const s = ser(cfg.sym);
+    for (const trio of trios()) {
+      const p = E.present(s, trio, nowKey(), cfg.strict), k = `${cfg.sym}|${trio.id}`, was = lastCode.get(k);
+      lastCode.set(k, `${p.code}|${p.at || ""}`);
+      if (!cfg.alerts || p.code !== "ENTER" || was == null || was === `${p.code}|${p.at || ""}`) continue;
+      app.toast(`${cfg.sym} ${p.side > 0 ? "CALLS" : "PUTS"} · ${trio.name}`, p.text, p.side > 0 ? "g" : "r");
+    }
+  }
+
+  // ------------------------------------------------------------------ one timeframe set
+  function card(trio, s, rules) {
+    const box = el("section", "en-card");
+    const p = E.present(s, trio, nowKey(), cfg.strict);
+    const trades = E.backtest(s, trio, { target: rules.target, stop: rules.stop, delta: cfg.delta, strict: cfg.strict });
+    const st = E.stats(trades);
+    const code = p.code === "ENTER" ? (p.side > 0 ? "ENTER CALLS" : "ENTER PUTS") : p.code;
+    box.classList.add(p.code === "ENTER" ? (p.side > 0 ? "enter-call" : "enter-put") : p.code === "GET READY" ? "ready" : "idle");
+    const head = el("div", "en-head");
+    const name = el("b", "", trio.name);
+    head.append(name, el("span", "en-tfs", `${E.tfName(trio.dir)} → ${E.tfName(trio.setup)} → ${E.tfName(trio.trig)}${trio.days ? ` · holds up to ${trio.days} days` : " · day trade"}`),
+      el("span", "en-code", code));
+    box.append(head);
+    if (trio.id === "custom") box.append(customPicker());
+    if (p.code === "LOADING") { box.append(el("p", "hint", "Loading bars…")); return box; }
+    // now: the three steps
+    const steps = el("ol", "en-steps");
+    const step = (ok, label, text) => { const li = el("li", ok ? "ok" : ok === false ? "no" : ""); li.append(el("b", "", label), el("span", "", text)); steps.append(li); };
+    step(!!p.dir?.side, `1 DIRECTION · ${E.tfName(trio.dir)}`, p.dir ? (p.dir.side ? `${p.dir.side > 0 ? "CALLS" : "PUTS"}: ${p.dir.text}` : p.dir.text) : "—");
+    step(p.setup ? p.setup.ok : null, `2 SETUP · ${E.tfName(trio.setup)}`, p.setup ? p.setup.text : "needs a direction first");
+    step(p.code === "ENTER" ? true : p.setup?.ok ? false : null, `3 TRIGGER · ${E.tfName(trio.trig)}`,
+      p.code === "ENTER" ? `fired ${when(p.at)} at ${p.price.toFixed(2)}` : p.setup?.ok ? p.text.replace(/^(CALLS|PUTS): /, "") : "needs the setup first");
+    box.append(steps);
+    // the replay
+    const T = s[trio.trig];
+    const span = T ? `${when(T.bars[30]?.d || T.bars[0].d)} – ${when(T.bars.at(-1).d)}` : "";
+    const hist = el("div", "en-hist");
+    if (!st.n) hist.append(el("p", "hint", `Replayed over ${span}: the rule never fired${cfg.strict ? " (strict)" : ""}.`));
+    else {
+      const coin = rules.stop / (rules.target + rules.stop);
+      hist.append(el("p", "", `Replayed over ${span}: ${st.n} entr${st.n === 1 ? "y" : "ies"} (${st.calls} call${st.calls === 1 ? "" : "s"}, ${st.n - st.calls} put${st.n - st.calls === 1 ? "" : "s"}) · `
+        + `${st.wins} won · ${st.targets} hit +$${rules.target}, ${st.stops} hit −$${rules.stop} · average ${money(st.avg)} a contract, ${money(st.total)} in all.`));
+      const verdict = el("p", `en-verdict ${st.n < 10 ? "dim" : st.wins / st.n > coin + 0.08 && st.avg > 0 ? "up" : st.avg < 0 ? "down" : ""}`,
+        `${Math.round((100 * st.wins) / st.n)}% won vs about ${Math.round(100 * coin)}% for a coin-flip entry · ${sampleWord(st.n)}`);
+      hist.append(verdict);
+      if (!trio.days) {
+        const hours = el("div", "en-hours");
+        for (let h = 9; h <= 15; h++) {
+          const x = st.byHour[h], cell = el("span", "en-hour");
+          cell.append(el("b", "", `${h}:00`), el("i", "", x ? `${x.wins}/${x.n}` : "—"));
+          if (x) { cell.style.setProperty("--w", (x.wins / x.n).toFixed(2)); cell.classList.add(x.pnl > 0 ? "up" : x.pnl < 0 ? "down" : ""); cell.title = `${x.n} entries between ${h}:00 and ${h + 1}:00: ${x.wins} won, ${money(x.pnl)} in all`; }
+          hours.append(cell);
+        }
+        hist.append(el("span", "k", "BY ENTRY HOUR (WON / ENTRIES)"), hours);
+      }
+      const det = el("details", "en-trades");
+      det.open = !!cfg.open[trio.id];
+      det.addEventListener("toggle", () => { cfg.open[trio.id] = det.open; save(); });
+      det.append(el("summary", "", `EVERY ENTRY (${st.n})`));
+      const ul = el("ol", "en-list");
+      for (const x of [...trades].reverse()) {
+        const li = el("li", x.pnl > 0 ? "up" : "down");
+        li.append(el("span", "", when(x.at)), el("b", "", x.side > 0 ? "CALLS" : "PUTS"), el("span", "", `${x.entry.toFixed(2)} → ${x.exit.toFixed(2)}`),
+          el("span", "", HOW[x.how]), el("b", "", money(x.pnl)));
+        li.title = `${x.why}${x.against ? " (against the bias)" : ""}`;
+        ul.append(li);
+      }
+      det.append(ul);
+      hist.append(det);
+    }
+    box.append(hist);
+    return box;
+  }
+
+  function customPicker() {
+    const row = el("div", "en-custom");
+    for (const [k, label] of [["dir", "DIRECTION"], ["setup", "SETUP"], ["trig", "TRIGGER"]]) {
+      const sel = el("select");
+      sel.setAttribute("aria-label", label);
+      for (const tf of E.TFS) { const o = el("option", "", E.tfName(tf)); o.value = tf; o.selected = cfg.custom[k] === tf; sel.append(o); }
+      sel.addEventListener("change", () => { cfg.custom[k] = sel.value; save(); render(); });
+      const lab = el("label", "", label);
+      lab.append(sel);
+      row.append(lab);
+    }
+    const days = el("select");
+    for (const [v, t] of [[0, "day trade"], [1, "1 day"], [3, "3 days"], [10, "10 days"]]) { const o = el("option", "", t); o.value = v; o.selected = +cfg.custom.days === v; days.append(o); }
+    days.addEventListener("change", () => { cfg.custom.days = +days.value; save(); render(); });
+    const lab = el("label", "", "HOLD");
+    lab.append(days);
+    row.append(lab);
+    return row;
+  }
+
+  function render() {
+    if (!app.visible()) return;
+    const syms = app.symbols(), rules = app.rules();
+    $("en-tickers").replaceChildren(...syms.map((sy) => {
+      const b = el("button", "tg", sy);
+      b.setAttribute("aria-pressed", sy === cfg.sym);
+      b.addEventListener("click", () => { cfg.sym = sy; save(); render(); refresh(); });
+      return b;
+    }));
+    for (const b of $("en-delta").querySelectorAll("button")) b.setAttribute("aria-pressed", +b.dataset.delta === cfg.delta);
+    $("en-strict").setAttribute("aria-pressed", cfg.strict);
+    $("en-alerts").setAttribute("aria-pressed", cfg.alerts);
+    $("en-rules").textContent = `target +$${rules.target} · stop −$${rules.stop} (your GO rules)`;
+    if (!cfg.sym) { $("en-cards").replaceChildren(el("p", "hint", "No tickers yet. Open a tab with a ticker, or add symbols to the home page's monitor.")); $("en-now").replaceChildren(); return; }
+    const s = ser(cfg.sym);
+    // the summary: the most actionable set right now
+    const now = trios().map((t) => ({ t, p: E.present(s, t, nowKey(), cfg.strict) }));
+    const rank = { ENTER: 0, "GET READY": 1, WAIT: 2, "NO TRADE": 3, LOADING: 4 };
+    now.sort((a, b) => rank[a.p.code] - rank[b.p.code]);
+    const top = now[0], banner = $("en-now");
+    banner.className = `en-now ${top?.p.code === "ENTER" ? (top.p.side > 0 ? "enter-call" : "enter-put") : top?.p.code === "GET READY" ? "ready" : "idle"}`;
+    banner.replaceChildren(
+      el("b", "", !top || top.p.code === "LOADING" ? "LOADING…" : top.p.code === "ENTER" ? `ENTER ${top.p.side > 0 ? "CALLS" : "PUTS"} · ${cfg.sym}` : top.p.code === "GET READY" ? `GET READY · ${cfg.sym}` : `NOTHING TO DO NOW · ${cfg.sym}`),
+      el("span", "", top && top.p.code !== "LOADING" ? `${top.t.name}: ${top.p.text}` : ""));
+    $("en-cards").replaceChildren(...trios().map((t) => card(t, s, rules)));
+  }
+
+  $("en-strict").addEventListener("click", () => { cfg.strict = !cfg.strict; save(); render(); });
+  $("en-alerts").addEventListener("click", () => { cfg.alerts = !cfg.alerts; save(); render(); });
+  for (const b of $("en-delta").querySelectorAll("button")) b.addEventListener("click", () => { cfg.delta = +b.dataset.delta; save(); render(); });
+  return { refresh, render };
+}

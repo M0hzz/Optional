@@ -6,6 +6,7 @@ import { createHome } from "./home.js";
 import { createSignals } from "./signals.js";
 import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
+import { createEntries } from "./entryui.js";
 import * as DC from "./decide.js";
 import * as SC from "./scan.js";
 import * as V from "./vol.js";
@@ -61,19 +62,22 @@ let lastLive = 0, liveBusy = false, liveFailed = false;
 let signals = null;
 let predict = null;
 let timelapse = null;
+let entries = null;
 // SIGNALS has two views: the board and alert log, or the timelapse.
 let sigSub = (() => { try { return localStorage.getItem("optlab-sim-sigsub-v1") || "board"; } catch { return "board"; } })();
 function renderSigSub() {
   $("sig-main").hidden = sigSub !== "board";
   $("sig-tl").hidden = sigSub !== "tl";
+  $("sig-en").hidden = sigSub !== "en";
   $("sig-sub-board").setAttribute("aria-pressed", sigSub === "board");
   $("sig-sub-tl").setAttribute("aria-pressed", sigSub === "tl");
+  $("sig-sub-en").setAttribute("aria-pressed", sigSub === "en");
 }
 function setSigSub(v) {
   sigSub = v;
   try { localStorage.setItem("optlab-sim-sigsub-v1", v); } catch { /* private window */ }
   renderSigSub();
-  if (v === "tl") { timelapse.render(); timelapse.refresh(); } else signals.render();
+  if (v === "tl") { timelapse.render(); timelapse.refresh(); } else if (v === "en") { entries.render(); entries.refresh(); } else signals.render();
 }
 let chart = null;              // the interactive chart (one canvas, redrawn for whichever tab is on screen)
 
@@ -140,6 +144,7 @@ function showSignals() {
   renderSigSub();
   signals.render();
   if (sigSub === "tl") { timelapse.render(); timelapse.refresh(); }
+  if (sigSub === "en") { entries.render(); entries.refresh(); }
   home.render();
 }
 
@@ -377,6 +382,7 @@ async function pollNow() {
     await signals.refresh();
     if (view === "predict" || predict.pending()) await predict.refresh();
     if (view === "signals" && sigSub === "tl") await timelapse.refresh();
+    entries.refresh();                                  // its own pace; also watches for ENTER while you're elsewhere
     await loadEarnings();
   } catch { failed = true; }
   polling = false;
@@ -1331,6 +1337,7 @@ function wire() {
   $("tab-predict").addEventListener("click", showPredict);
   $("sig-sub-board").addEventListener("click", () => setSigSub("board"));
   $("sig-sub-tl").addEventListener("click", () => setSigSub("tl"));
+  $("sig-sub-en").addEventListener("click", () => setSigSub("en"));
   $("copy").addEventListener("click", () => addTab(st));
   for (const [id, side] of [["side-call", "calls"], ["side-put", "puts"]]) {
     $(id).addEventListener("click", () => {
@@ -1491,6 +1498,26 @@ signals = createSignals({
   tabSymbols: () => tabs.filter((t) => t.sym).map((t) => ({ sym: t.sym, position: !!t.pick })),
   monitorSymbols: () => home.symbols(),
 });
+// A pop-up in the corner (and a browser notification, if allowed).
+function toast(title, text, cls = "g") {
+  const box = $("sb-toasts"), el = document.createElement("button");
+  el.className = `toast ${cls}`;
+  el.innerHTML = "<b></b><span></span>";
+  el.firstChild.textContent = title;
+  el.lastChild.textContent = text;
+  el.addEventListener("click", () => { el.remove(); showSignals(); setSigSub("en"); });
+  box.prepend(el);
+  setTimeout(() => el.classList.add("out"), 20000);
+  setTimeout(() => el.remove(), 20600);
+  if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+    try { new Notification(title, { body: text, tag: `optlab-entry-${title}` }); } catch { /* not allowed here */ }
+  }
+}
+entries = createEntries({
+  $, api, toast, clock: () => DC.marketClock(), rules: () => ({ ...DC.DEFAULT_RULES, ...rules }),
+  visible: () => view === "signals" && sigSub === "en",
+  symbols: () => [...new Set([...tabs.filter((t) => t.sym).map((t) => t.sym), ...home.symbols()])],
+});
 timelapse = createTimelapse({
   $, api, onTimelapse: () => view === "signals" && sigSub === "tl",
   symbols: () => [...new Set([...tabs.filter((t) => t.sym).map((t) => t.sym), ...home.symbols()])],
@@ -1504,6 +1531,7 @@ loadSource();
 restore();
 signals.refresh();
 if (view === "signals" && sigSub === "tl") timelapse.refresh();
+entries.refresh();
 predict.refresh();
 home.refresh().then(() => { lastPoll = Date.now(); renderFresh(); });
 schedulePoll();
