@@ -145,6 +145,7 @@
         <button class="tg" id="sig-sub-board" role="tab">BOARD &amp; ALERTS</button>
         <button class="tg" id="sig-sub-tl" role="tab">TIMELAPSE</button>
         <button class="tg" id="sig-sub-en" role="tab">ENTRIES</button>
+        <button class="tg" id="sig-sub-wn" role="tab">WINNERS</button>
       </div>
       <div id="sig-main" class="home">
       <section class="panel">
@@ -187,6 +188,23 @@
           what changed while it was closed is logged when you come back.</p>
       </section>
       </div>
+      <section class="panel" id="sig-wn" hidden>
+        <h2><span class="step">&#9733;</span> WINNERS <span class="tag">HINDSIGHT, CHECKED</span></h2>
+        <div class="tl-controls">
+          <div class="toggles" id="wn-tickers" role="group" aria-label="Ticker"></div>
+          <div class="toggles" id="wn-side" role="group"><span class="k">SIDE</span><button class="tg" data-v="1">CALLS</button><button class="tg" data-v="-1">PUTS</button></div>
+          <div class="toggles" id="wn-mode" role="group"><span class="k">ENTRIES</span><button class="tg" data-v="day5">5 MIN · DAY</button><button class="tg" data-v="day15">15 MIN · DAY</button><button class="tg" data-v="swing">HOURLY · SWING</button></div>
+          <div class="toggles" id="wn-target" role="group"><span class="k">PROFIT</span><button class="tg" data-v="0.1">+10%</button><button class="tg" data-v="0.2">+20%</button><button class="tg" data-v="0.5">+50%</button></div>
+          <div class="toggles" id="wn-stop" role="group"><span class="k">BEFORE LOSING</span><button class="tg" data-v="0.1">10%</button><button class="tg" data-v="0.2">20%</button><button class="tg" data-v="none">NO STOP</button></div>
+          <div class="toggles" id="wn-dte" role="group"><span class="k">CONTRACT</span><button class="tg" data-v="2">2 DAYS</button><button class="tg" data-v="7">7 DAYS</button><button class="tg" data-v="30">30 DAYS</button></div>
+        </div>
+        <div id="wn-body"></div>
+        <ul class="hint pc-rules">
+          <li><b>How a winner is found:</b> every bar of the chosen size (5 or 15 minutes for day trades, an hour for swings) is tried as a call entry and a put entry at its close. The option is at the money with the chosen days left, priced by Black-Scholes at the stock's volatility over the 20 days before (there's no free history of real option prices, and real ones usually cost a bit more). Its value is followed bar by bar, time decay included: a WIN reached the profit before it lost the chosen amount (both inside one bar: the loss counts) and before 15:45 (day trades) or 3 trading days (swings). Of winners a few bars apart only the first is listed, one per move.</li>
+          <li><b>Why the checks:</b> picking winners afterwards always looks good, and some indicator will always seem to "predict" them. Section 2 shows how often each indicator state was followed by a win compared with any moment. Section 3 finds the best two-signal pictures on the first 70% of the history, then tests them on the last 30%, which they never saw: a picture that still wins there is worth watching; one that FADED was luck.</li>
+          <li><b>Data:</b> as far back as the entry bars reach (5-minute: 10 days, 15-minute: a month, hourly: 6 months). 1-minute indicators only exist for the last 5 days, so older moments show them as blank.</li>
+        </ul>
+      </section>
       <section class="panel" id="sig-en" hidden>
         <h2><span class="step">&#10148;</span> ENTRY SUGGESTER <span class="tag">BIG DECIDES, SMALL TIMES</span></h2>
         <div class="tl-controls">

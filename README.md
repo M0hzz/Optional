@@ -111,6 +111,14 @@ stock's move x delta x 100 (no spread or decay). It lists every entry, wins by h
 rate with a coin-flip entry (stop / (target + stop): about 44% for +$50 / -$40). With ALERT ME on it pops up when a set
 says ENTER. History is as long as the small timeframe's bars reach (1-minute: 5 days), so small samples say so.
 
+**Winners:** SIGNALS → WINNERS tries every past bar as a call entry and a put entry (5- or 15-minute bars for day
+trades, hourly for swings) and keeps the ones where an at-the-money option (2, 7 or 30 days, priced by Black-Scholes at
+the stock's realized volatility; no free history of real option prices) would have gained +10% (or 20%, 50%) before
+losing 10% (or 20%, or no stop) and before the time ran out. Each winner shows every indicator on every timeframe at
+that moment, and TIMELAPSE opens that day with the entry marked. Because winners picked afterwards always look good, it
+also shows how often each indicator state was followed by a win compared with entering at any moment, and finds the best
+two-signal pictures on the first 70% of the history and tests them on the last 30%: HELD UP or FADED.
+
 **1-minute bars** are a timeframe everywhere the others are (tab charts, the home monitor, the signal board, the
 timelapse), covering the last 5 trading days.
 

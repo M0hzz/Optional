@@ -196,6 +196,16 @@ export function createTimelapse(app) {
       axis.append(t);
     });
     grid.append(axis, el("span"));
+    // a moment marked from WINNERS: a line through every strip at that bar's close
+    const at = cfg.mark && TL.placeBar(cfg.mark.d, cfg.mark.tf, days);
+    if (at) {
+      for (const s of grid.querySelectorAll(".tl-strip, .tl-price")) {
+        const m = el("i", "tl-mark");
+        m.style.left = `${100 * at[1]}%`;
+        m.title = `the entry: ${closeLabel(cfg.mark.d, cfg.mark.tf)}`;
+        s.append(m);
+      }
+    }
     box.append(grid, changeLog(tf, cut.changes));
     return box;
   }
@@ -236,12 +246,13 @@ export function createTimelapse(app) {
       const std = el("button", "tg", "STANDARD");
       std.dataset.p = "std";
       std.title = "Each timeframe shows its own usual stretch";
-      std.addEventListener("click", () => { cfg.link.on = false; save(); render(); });
+      std.addEventListener("click", () => { cfg.link.on = false; cfg.mark = null; save(); render(); });
       pre.append(std, ...Object.entries(PRESETS).map(([k, [lab, n]]) => {
         const b = el("button", "tg", lab);
         b.dataset.p = k;
         b.addEventListener("click", () => {
           // count back over days with bars, so holidays don't use up the preset
+          cfg.mark = null;
           let ds = lastTradingDays(n, latestDay());
           for (let extra = n; extra < n + 10; extra++) {
             cfg.link = { on: true, from: ds[0], to: ds.at(-1), preset: k };
@@ -268,6 +279,7 @@ export function createTimelapse(app) {
       let from = $("tl-from").value, to = $("tl-to").value;
       if (from && to && from > to) [from, to] = [to, from];
       cfg.link = { on: !!(from && to), from, to, preset: null };
+      cfg.mark = null;
       save(); render();
     });
   }
@@ -278,5 +290,14 @@ export function createTimelapse(app) {
       save(); render(); refresh();
     });
   }
-  return { refresh, render };
+  // From WINNERS: this ticker, linked to that day, with the entry moment marked on every timeframe.
+  function openAt(sym, d, tf) {
+    cfg.sym = sym;
+    cfg.link = { on: true, from: d.slice(0, 10), to: d.slice(0, 10), preset: null };
+    cfg.mark = { d, tf };
+    if (!cfg.tfs.includes(tf)) cfg.tfs = [...cfg.tfs, tf];
+    cfg.price = true;
+    save(); render(); refresh();
+  }
+  return { refresh, render, openAt };
 }
