@@ -2,6 +2,7 @@
 // did when replayed over the bars the app has. Watches the chosen ticker while the page is open and pops up when a set
 // says ENTER.
 import * as E from "./entry.js";
+import * as W from "./winners.js";
 
 const KEY = "optlab-sim-entries-v1";
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -21,6 +22,79 @@ export function createEntries(app) {
   let busy = false;
 
   const trios = () => [...E.TRIOS, { id: "custom", name: "CUSTOM", ...cfg.custom }];
+
+  // ------------------------------------------------------------------ FROM WINNERS: the entries the winners dictate
+  // The WINNERS tab's settings (entry bars, profit, stop, contract) decide what counts as a winner.
+  const wcfg = () => { try { return { mode: "day5", target: 0.1, stop: 0.1, dte: 7, ...JSON.parse(localStorage.getItem("optlab-sim-winners-v1") || "{}") }; } catch { return { mode: "day5", target: 0.1, stop: 0.1, dte: 7 }; } };
+  let learned = null;                    // {key, out}
+  function fromWinners(s) {
+    const w = wcfg(), mode = W.MODES[w.mode] || W.MODES.day5;
+    if (!s[mode.tf] || !s["1d"]) return null;
+    const key = `${cfg.sym}|${JSON.stringify(w)}|${s[mode.tf].bars.length}|${s[mode.tf].bars.at(-1).d}`;
+    if (learned?.key !== key) {
+      const cands = W.scan(s, mode, { target: w.target, stop: w.stop, dte: w.dte });
+      const sides = {};
+      for (const side of [1, -1]) {
+        const model = W.learn(cands, side, mode.learn), pr = W.proof(cands, side, { tfs: mode.learn });
+        const prate = pr && pr.picks.length ? pr.wins / pr.picks.length : null, arate = pr && pr.any.n ? pr.any.wins / pr.any.n : null;
+        const tag = !pr || pr.picks.length < 8 ? "TOO FEW PICKS TO TELL" : prate >= arate + 0.1 ? `PASSED THE TEST (${pr.picks.length} picks)` : "FAILED THE TEST";
+        sides[side] = { model, pr, prate, arate, tag };
+      }
+      learned = { key, w, mode, sides };
+    }
+    const now = W.snapshot(s, nowKey());
+    for (const side of [1, -1]) { const x = learned.sides[side]; x.now = W.chance(x.model, now); }
+    const best = [1, -1].map((sd) => ({ sd, x: learned.sides[sd] })).filter(({ x }) => x.model && x.now != null)
+      .sort((a, b) => (b.x.now - b.x.model.base) - (a.x.now - a.x.model.base))[0];
+    const edge = best ? best.x.now - best.x.model.base : 0;
+    const code = !best ? "LOADING" : edge >= 0.1 ? "ENTER" : edge >= 0.05 ? "GET READY" : "NO TRADE";
+    return { ...learned, best, edge, code };
+  }
+  const pctW = (x) => `${Math.round(100 * x)}%`;
+  const STATEW = { 1: "GREEN", 0: "WHITE", "-1": "RED" };
+  const KEYNAME = Object.fromEntries(W.KEYS);
+  const tfW = (tf) => (tf === "1d" ? "day" : tf);
+  function winnersCard(s) {
+    const box = el("section", "en-card"), L = fromWinners(s);
+    const head = el("div", "en-head");
+    head.append(el("b", "", "FROM WINNERS"));
+    box.append(head);
+    if (!L) { box.append(el("p", "hint", "Loading bars…")); return box; }
+    const { w, mode, best, code } = L, side = best?.sd;
+    head.append(el("span", "en-tfs", `${mode.label.toLowerCase()} · a winner made +${pctW(w.target)} before ${w.stop == null ? "time ran out" : `−${pctW(w.stop)}`} on a ${w.dte}-day at-the-money option · change these in WINNERS`));
+    const label = code === "ENTER" ? `ENTER ${side > 0 ? "CALLS" : "PUTS"}` : code === "NO TRADE" ? "NO EDGE NOW" : code;
+    head.append(el("span", "en-code", label));
+    box.classList.add(code === "ENTER" ? (side > 0 ? "enter-call" : "enter-put") : code === "GET READY" ? "ready" : "idle");
+    if (best && code !== "NO TRADE") {
+      const tag = best.x.tag;
+      const passed = tag.startsWith("PASSED");
+      box.append(el("p", `en-tag ${passed ? "up" : tag === "FAILED THE TEST" ? "down" : "dim"}`, `${tag}${passed ? ": a small sample still, so size the trade small" : ": treat this as a guess"}`));
+    }
+    const steps = el("ol", "en-steps");
+    for (const sd of [1, -1]) {
+      const x = L.sides[sd], li = el("li", x.model && x.now - x.model.base >= 0.1 ? "ok" : "");
+      const word = sd > 0 ? "CALLS" : "PUTS";
+      if (!x.model) { li.append(el("b", "", word), el("span", "", "too little history to learn from")); steps.append(li); continue; }
+      const proofTxt = !x.pr ? "no test possible yet"
+        : `test on history it never saw (${E.keyText(x.pr.from).slice(5, 10)} – ${E.keyText(x.pr.to).slice(5, 10)}): ${x.pr.picks.length ? `its ${x.pr.picks.length} picks won ${x.pr.wins} (${pctW(x.prate)})` : "it picked nothing"} vs ${pctW(x.arate)} for any moment → ${x.tag}`;
+      li.append(el("b", "", word), el("span", "", `${pctW(x.now)} chance now vs ${pctW(x.model.base)} for any moment · ${proofTxt}`));
+      steps.append(li);
+    }
+    box.append(steps);
+    const lead = L.sides[side ?? 1];
+    const drv = W.drivers(lead?.model, 6);
+    if (drv.length) {
+      const d = el("div", "en-drivers");
+      d.append(el("span", "k", `WHAT THE ${side < 0 ? "PUT" : "CALL"} WINNERS FAVOURED (↑ more often before a win, ↓ less)`));
+      for (const x of drv) {
+        const chip = el("span", `en-drv ${x.lift > 0 ? "up" : "down"}`, `${x.lift > 0 ? "↑" : "↓"} ${tfW(x.tf)} ${KEYNAME[x.k]} ${STATEW[x.s]}`);
+        chip.title = `${x.n} moments with ${tfW(x.tf)} ${KEYNAME[x.k]} ${STATEW[x.s]}: ${pctW(x.rate)} won, vs ${pctW(lead.model.base)} for any moment`;
+        d.append(chip);
+      }
+      box.append(d);
+    }
+    return box;
+  }
   const nowKey = () => { const c = app.clock(); return E.keyOf(c.day, Math.min(Math.max(c.minute, 0), 1439)); };
   const ser = (sym) => Object.fromEntries(E.TFS.map((tf) => [tf, data.get(`${sym}|${tf}`)?.series]).filter(([, s]) => s));
 
@@ -46,6 +120,14 @@ export function createEntries(app) {
   // A pop-up (and a browser notification, if allowed) the first time a set says ENTER.
   function alertOnEntries() {
     const s = ser(cfg.sym);
+    const L = fromWinners(s);
+    if (L && L.best) {
+      const k = `${cfg.sym}|winners`, was = lastCode.get(k), now = `${L.code}|${L.best.sd}`;
+      lastCode.set(k, now);
+      if (cfg.alerts && L.code === "ENTER" && was != null && was !== now) {
+        app.toast(`${cfg.sym} ${L.best.sd > 0 ? "CALLS" : "PUTS"} · FROM WINNERS`, `${pctW(L.best.x.now)} chance of +${pctW(L.w.target)} vs ${pctW(L.best.x.model.base)} for any moment · ${L.best.x.tag.toLowerCase()}`, L.best.sd > 0 ? "g" : "r");
+      }
+    }
     for (const trio of trios()) {
       const p = E.present(s, trio, nowKey(), cfg.strict), k = `${cfg.sym}|${trio.id}`, was = lastCode.get(k);
       lastCode.set(k, `${p.code}|${p.at || ""}`);
@@ -157,12 +239,18 @@ export function createEntries(app) {
     const now = trios().map((t) => ({ t, p: E.present(s, t, nowKey(), cfg.strict) }));
     const rank = { ENTER: 0, "GET READY": 1, WAIT: 2, "NO TRADE": 3, LOADING: 4 };
     now.sort((a, b) => rank[a.p.code] - rank[b.p.code]);
+    const L = fromWinners(s);
+    if (L?.best && (L.code === "ENTER" || L.code === "GET READY")) {
+      now.unshift({ t: { name: "FROM WINNERS" }, p: { code: L.code, side: L.best.sd,
+        text: `${L.best.sd > 0 ? "CALLS" : "PUTS"} ${pctW(L.best.x.now)} chance of +${pctW(L.w.target)} vs ${pctW(L.best.x.model.base)} for any moment · ${L.best.x.tag.toLowerCase()}` } });
+    }
+    now.sort((a, b) => rank[a.p.code] - rank[b.p.code]);      // stable: the winners' verdict first among equals
     const top = now[0], banner = $("en-now");
     banner.className = `en-now ${top?.p.code === "ENTER" ? (top.p.side > 0 ? "enter-call" : "enter-put") : top?.p.code === "GET READY" ? "ready" : "idle"}`;
     banner.replaceChildren(
       el("b", "", !top || top.p.code === "LOADING" ? "LOADING…" : top.p.code === "ENTER" ? `ENTER ${top.p.side > 0 ? "CALLS" : "PUTS"} · ${cfg.sym}` : top.p.code === "GET READY" ? `GET READY · ${cfg.sym}` : `NOTHING TO DO NOW · ${cfg.sym}`),
       el("span", "", top && top.p.code !== "LOADING" ? `${top.t.name}: ${top.p.text}` : ""));
-    $("en-cards").replaceChildren(...trios().map((t) => card(t, s, rules)));
+    $("en-cards").replaceChildren(winnersCard(s), el("h3", "wn-h", "RULE-BASED SETS (VWAP + EMA 9 across three timeframes)"), ...trios().map((t) => card(t, s, rules)));
   }
 
   $("en-strict").addEventListener("click", () => { cfg.strict = !cfg.strict; save(); render(); });

@@ -639,3 +639,9 @@ table.wn-heat, table.wn-combos { border-collapse: collapse; font-size: 12px; wid
 .wn-note { margin: 0 0 6px; font-size: 12px; font-weight: 800; } .wn-note.up { color: var(--lime); } .wn-note.down { color: var(--amber); }
 .tl-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 6px #fff; z-index: 2; }
 @media (max-width: 820px) { .wn-row { grid-template-columns: 1fr; } }
+
+.en-tag { margin: 6px 0 0; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; } .en-tag.up { color: var(--lime); } .en-tag.down { color: var(--red); } .en-tag.dim { color: var(--amber); }
+.en-drivers { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-top: 4px; }
+.en-drivers .k { display: block; width: 100%; }
+.en-drv { font-size: 11px; padding: 2px 7px; border: 1px solid #2c3a7a; border-radius: 3px; cursor: help; }
+.en-drv.up { color: var(--lime); border-color: rgba(125, 255, 90, 0.4); } .en-drv.down { color: var(--red); border-color: rgba(255, 77, 109, 0.4); }

@@ -119,6 +119,13 @@ that moment, and TIMELAPSE opens that day with the entry marked. Because winners
 also shows how often each indicator state was followed by a win compared with entering at any moment, and finds the best
 two-signal pictures on the first 70% of the history and tests them on the last 30%: HELD UP or FADED.
 
+**From winners:** the first card on ENTRIES lets the winners dictate the entry. Each indicator state on each timeframe
+gets a weight from how much more (or less) often it came before a winner than any moment did (shrunk when seen only a
+few times; timeframes whose bars don't reach back as far as the entry bars are left out). The picture now becomes a
+chance of a winner for calls and puts: ENTER at 10 points above any moment's rate, GET READY at 5. Its test learns on
+the first 70% of the history and picks entries on the last 30%: PASSED THE TEST (with how many picks), TOO FEW PICKS TO
+TELL, or FAILED THE TEST.
+
 **1-minute bars** are a timeframe everywhere the others are (tab charts, the home monitor, the signal board, the
 timelapse), covering the last 5 trading days.
 

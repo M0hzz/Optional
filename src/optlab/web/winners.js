@@ -17,10 +17,13 @@ import { bsPrice } from "./sim.js";
 
 export const SNAP_TFS = ["1m", "5m", "15m", "1h", "1d"];
 export const KEYS = [["vwap", "VWAP"], ["zone", "S&D ZONE"], ["bias", "BIAS"], ["ema9", "EMA 9"], ["vol", "VOL"]];
+// learn: the timeframes whose bars reach back as far as the entry bars do. A timeframe with less history (1-minute
+// bars reach 5 days, 5-minute 10, 15-minute a month) is only known for the latest moments, so "it has a reading" would
+// really mean "it's recent": learning from it would learn the dates, not the indicators.
 export const MODES = {
-  day5: { tf: "5m", days: 0, label: "5 MIN ENTRIES · DAY TRADE" },
-  day15: { tf: "15m", days: 0, label: "15 MIN ENTRIES · DAY TRADE" },
-  swing: { tf: "1h", days: 3, label: "HOURLY ENTRIES · UP TO 3 DAYS" },
+  day5: { tf: "5m", days: 0, label: "5 MIN ENTRIES · DAY TRADE", learn: ["5m", "15m", "1h", "1d"] },
+  day15: { tf: "15m", days: 0, label: "15 MIN ENTRIES · DAY TRADE", learn: ["15m", "1h", "1d"] },
+  swing: { tf: "1h", days: 3, label: "HOURLY ENTRIES · UP TO 3 DAYS", learn: ["1h", "1d"] },
 };
 const OPEN = 570, LAST_ENTRY = 915, LAST_CALL = 945;
 
@@ -143,3 +146,66 @@ export function combos(cands, side, { split = 0.7, minN = 15, top = 8 } = {}) {
   return { cut: cutT, base, found: found.slice(0, top).map((f) => ({ ...f, test: rateOf(testSet, f.a, f.b) })) };
 }
 const rate = (set) => ({ n: set.length, wins: set.filter((c) => c.win).length });
+
+// ------------------------------------------------------------------ learning from the winners
+// Each indicator state on each timeframe gets a weight: how much more (or less) often it came before a win than any
+// moment did, in log-odds, pulled toward zero when it was seen only a few times (as if every state had also been seen
+// PRIOR extra times at the overall rate). A moment's chance is the overall rate moved by its states' weights, scaled
+// down because the states overlap (VWAP and EMA 9 often say the same thing).
+const PRIOR = 20, SCALE = 0.35;
+const logit = (p) => Math.log(p / (1 - p)), unlogit = (x) => 1 / (1 + Math.exp(-x));
+const feats = (snap, tfs = SNAP_TFS) => tfs.flatMap((tf) => KEYS.map(([k]) => [tf, k, snap[tf]?.[k]])).filter((f) => f[2] != null);
+
+export function learn(cands, side, tfs = SNAP_TFS) {
+  const rows = cands.filter((c) => c.side === side);
+  const n = rows.length, wins = rows.filter((c) => c.win).length;
+  if (n < 40 || !wins || wins === n) return null;
+  const p = wins / n, count = new Map();
+  for (const c of rows) {
+    for (const [tf, k, s] of feats(c.snap, tfs)) {
+      const key = `${tf}|${k}|${s}`, x = count.get(key) || { n: 0, wins: 0 };
+      x.n++; if (c.win) x.wins++;
+      count.set(key, x);
+    }
+  }
+  const w = {};
+  for (const [key, x] of count) {
+    const pf = (x.wins + PRIOR * p) / (x.n + PRIOR);
+    w[key] = { lift: logit(pf) - logit(p), n: x.n, rate: x.wins / x.n };
+  }
+  return { side, base: p, n, w, tfs, from: rows[0]?.t, to: rows.at(-1)?.t };
+}
+
+export function chance(model, snap) {
+  if (!model) return null;
+  let sum = 0;
+  for (const [tf, k, s] of feats(snap, model.tfs)) sum += model.w[`${tf}|${k}|${s}`]?.lift ?? 0;
+  return unlogit(logit(model.base) + SCALE * sum);
+}
+
+// The states that move the chance most, strongest first: [{tf, k, s, lift, n, rate}].
+export function drivers(model, top = 6) {
+  if (!model) return [];
+  return Object.entries(model.w).filter(([, x]) => x.n >= 20)
+    .map(([key, x]) => { const [tf, k, s] = key.split("|"); return { tf, k, s: +s, ...x }; })
+    .sort((a, b) => Math.abs(b.lift) - Math.abs(a.lift)).slice(0, top);
+}
+
+// The proof: learn on the first `split` of the history, then let it pick entries on the rest (where its chance is at
+// least `edge` above the overall rate it learned), one per move, and see how those picks did against any moment there.
+export function proof(cands, side, { split = 0.7, edge = 0.1, gap = 3, tfs = SNAP_TFS } = {}) {
+  const rows = cands.filter((c) => c.side === side).sort((a, b) => a.t - b.t);
+  if (rows.length < 60) return null;
+  const cutT = rows[Math.floor(rows.length * split)].t;
+  const model = learn(rows.filter((c) => c.t < cutT), side, tfs);
+  if (!model) return null;
+  const unseen = rows.filter((c) => c.t >= cutT);
+  const picks = [];
+  for (const c of unseen) {
+    if (chance(model, c.snap) < model.base + edge) continue;
+    if (picks.length && c.i - picks.at(-1).i <= gap) continue;
+    picks.push(c);
+  }
+  const any = { n: unseen.length, wins: unseen.filter((c) => c.win).length };
+  return { cut: cutT, model, picks, wins: picks.filter((c) => c.win).length, any, from: unseen[0]?.t, to: unseen.at(-1)?.t };
+}
