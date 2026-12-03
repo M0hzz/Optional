@@ -168,11 +168,11 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
 
     @app.get("/api/bars/{symbol}")
     def bars_route(symbol: str, tf: str = "1d"):
-        """Bars on a timeframe (5m, 15m, 1h, 1d, 1w). `levels` always comes from the daily bars: the simulator's
+        """Bars on a timeframe (1m, 5m, 15m, 1h, 1d, 1w). `levels` always comes from the daily bars: the simulator's
         volatility and average volume are daily figures whatever the chart shows."""
         sym = market.clean_symbol(symbol)
         if tf not in market.TIMEFRAMES:
-            raise market.MarketError("Timeframe must be 5m, 15m, 1h, 1d or 1w.")
+            raise market.MarketError("Timeframe must be 1m, 5m, 15m, 1h, 1d or 1w.")
         daily, _ = bars["1d"].get(sym, lambda: fetch_bars(sym, "1d"))
         b = daily if tf == "1d" else bars[tf].get(sym, lambda: market.weekly(daily) if tf == "1w" else fetch_bars(sym, tf))[0]
         return {"symbol": sym, "tf": tf, "bars": b, "levels": market.levels(daily)}

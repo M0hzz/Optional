@@ -87,7 +87,7 @@ export function word(rvol) {
 // The signal board's VOL square: the last bar's volume against normal for that bar, coloured by which way the
 // bar went (heavy buying green, heavy selling red, ordinary volume white). Intraday bars are compared with the same
 // time slot on earlier days; a daily or weekly bar still forming is compared with the normal volume by now.
-const TF_MIN = { "5m": 5, "15m": 15, "1h": 60 };
+const TF_MIN = { "1m": 1, "5m": 5, "15m": 15, "1h": 60 };
 export function barScore(bars, tf, clock, p) {
   if (!bars || bars.length < 22) return null;
   let i = bars.length - 1, normal;

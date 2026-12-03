@@ -5,6 +5,7 @@ import { PriceChart } from "./chart.js";
 import { createHome } from "./home.js";
 import { createSignals } from "./signals.js";
 import { createPredict } from "./predictui.js";
+import { createTimelapse } from "./timelapseui.js";
 import * as DC from "./decide.js";
 import * as SC from "./scan.js";
 import * as V from "./vol.js";
@@ -20,6 +21,7 @@ const KEEP = ["id", "sym", "side", "budget", "pick", "exp", "horizon", "seed", "
 // How a tab's timeframe maps onto the simulation: steps per day (spd) and per chart bar (spb). Intraday
 // timeframes run one step per bar and measure a scenario's length in bars (hbars), not days.
 const TF_UNIT = {
+  "1m": { spd: 390, spb: 1, intraday: true, min: 1, hStep: 15, hDef: 60, hMax: 390, word: "BAR" },
   "5m": { spd: 78, spb: 1, intraday: true, min: 5, hStep: 6, hDef: 24, hMax: 156, word: "BAR" },
   "15m": { spd: 26, spb: 1, intraday: true, min: 15, hStep: 2, hDef: 8, hMax: 52, word: "BAR" },
   "1h": { spd: 6.5, spb: 1, intraday: true, min: 60, hStep: 1, hDef: 7, hMax: 33, word: "BAR" },
@@ -58,6 +60,21 @@ const live = new Map();        // SYM -> latest live quote
 let lastLive = 0, liveBusy = false, liveFailed = false;
 let signals = null;
 let predict = null;
+let timelapse = null;
+// SIGNALS has two views: the board and alert log, or the timelapse.
+let sigSub = (() => { try { return localStorage.getItem("optlab-sim-sigsub-v1") || "board"; } catch { return "board"; } })();
+function renderSigSub() {
+  $("sig-main").hidden = sigSub !== "board";
+  $("sig-tl").hidden = sigSub !== "tl";
+  $("sig-sub-board").setAttribute("aria-pressed", sigSub === "board");
+  $("sig-sub-tl").setAttribute("aria-pressed", sigSub === "tl");
+}
+function setSigSub(v) {
+  sigSub = v;
+  try { localStorage.setItem("optlab-sim-sigsub-v1", v); } catch { /* private window */ }
+  renderSigSub();
+  if (v === "tl") { timelapse.render(); timelapse.refresh(); } else signals.render();
+}
 let chart = null;              // the interactive chart (one canvas, redrawn for whichever tab is on screen)
 
 function newTab(from = {}) {
@@ -120,7 +137,9 @@ function showSignals() {
   renderTabs();
   renderTab();
   signals.seen();
+  renderSigSub();
   signals.render();
+  if (sigSub === "tl") { timelapse.render(); timelapse.refresh(); }
   home.render();
 }
 
@@ -176,7 +195,7 @@ function positions() {
       simPnl: S.pnlAt(c, simPrice, L.day, 1 + L.iv / 100),
       simNote: !moved ? "levers at now" : `${sc ? sc.name.toLowerCase() + " · " : ""}${money(simPrice)} at ${ahead(L.day, t)}`,
       spot: t.spot, changePct: t.summary?.change_pct ?? null, strike: c.strike, breakeven: S.breakeven(c),
-      read: closes.length >= 30 ? I.readout(closes) : null, lv: t.lv,
+      read: closes.length >= 30 ? I.readout(closes, undefined, t.tf) : null, lv: t.lv,
       decision: t.decision, netNow: t.netNow, earn: t.earn,
     };
   });
@@ -357,6 +376,7 @@ async function pollNow() {
     await home.refresh();
     await signals.refresh();
     if (view === "predict" || predict.pending()) await predict.refresh();
+    if (view === "signals" && sigSub === "tl") await timelapse.refresh();
     await loadEarnings();
   } catch { failed = true; }
   polling = false;
@@ -736,7 +756,7 @@ function renderLadder() {
 // What every row on the ladder is judged against: the trend on this tab's timeframe, the nearest levels, earnings,
 // the time, and the cool-down after a CUT.
 function goContext(d, px, isCall) {
-  const closes = histCloses(st), rd = closes.length >= 30 ? I.readout(closes) : null;
+  const closes = histCloses(st), rd = closes.length >= 30 ? I.readout(closes, undefined, st.tf) : null;
   const clock = DC.marketClock(), R = { ...DC.DEFAULT_RULES, ...rules };
   const lastCut = record.find((x) => x.word === "CUT");
   const cooldownLeft = lastCut ? COOLDOWN_MIN - (Date.now() - lastCut.at) / 60000 : 0;
@@ -939,7 +959,7 @@ function closesAtLever() {
 function renderSignals(id, closes, when, relVol) {
   const box = $(id);
   if (closes.length < 30) { box.replaceChildren(); return; }
-  const r = I.readout(closes);
+  const r = I.readout(closes, undefined, st.tf);
   const cards = [
     ["verdict", "TREND", r.verdict],
     ["short", "SHORT · EMA 9/21", r.short],
@@ -1308,6 +1328,8 @@ function wire() {
   $("tab-home").addEventListener("click", showHome);
   $("tab-signals").addEventListener("click", showSignals);
   $("tab-predict").addEventListener("click", showPredict);
+  $("sig-sub-board").addEventListener("click", () => setSigSub("board"));
+  $("sig-sub-tl").addEventListener("click", () => setSigSub("tl"));
   $("copy").addEventListener("click", () => addTab(st));
   for (const [id, side] of [["side-call", "calls"], ["side-put", "puts"]]) {
     $(id).addEventListener("click", () => {
@@ -1467,6 +1489,10 @@ signals = createSignals({
   volProfile: (s) => volume.profile(s, DC.marketClock()), clock: () => DC.marketClock(),
   tabSymbols: () => tabs.filter((t) => t.sym).map((t) => ({ sym: t.sym, position: !!t.pick })),
   monitorSymbols: () => home.symbols(),
+});
+timelapse = createTimelapse({
+  $, api, onTimelapse: () => view === "signals" && sigSub === "tl",
+  symbols: () => [...new Set([...tabs.filter((t) => t.sym).map((t) => t.sym), ...home.symbols()])],
 });
 predict = createPredict({
   $, api, put, clock: () => DC.marketClock(), livePrice: (s) => live.get(s)?.price ?? null, onPredict: () => view === "predict",

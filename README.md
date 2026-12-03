@@ -8,7 +8,7 @@ Pick a call or put straight from the live option chain, then pull levers and pla
 4. **Read the chart:** candles with volume and RSI or MACD underneath. Scroll or pinch to zoom, drag to pan, hover for a day's values. Pick a RANGE (1M to 5Y): it sets how far back the chart shows and how far back support and resistance are found. Toggle EMA 9/21, SMA 50/200 and Bollinger lines.
 5. **Hit a what-if:** resistance breaks, rejected at resistance, support breaks, bounce off support, volume spike up or down, chop, IV crush. Press PLAY to watch one roll of it, or REROLL for another. The band shows where 8 of 10 rolls land, and the odds show how 300 rolls of that scenario end.
 
-**Timeframes:** each tab's chart can run on 5-minute, 15-minute, 1-hour, daily or weekly candles. Indicators, the trend read and the support and resistance levels follow the timeframe, and on an intraday one a scenario plays out over hours. The home page has the same choice, so every watched symbol, chain and position can show its weekly or intraday trend.
+**Timeframes:** each tab's chart can run on 1-minute, 5-minute, 15-minute, 1-hour, daily or weekly candles. Indicators, the trend read and the support and resistance levels follow the timeframe, and on an intraday one a scenario plays out over hours. The home page has the same choice, so every watched symbol, chain and position can show its weekly or intraday trend.
 
 **Volume:** every ticker shows VOL 1.8× in its tab header, on the home monitor and in the dock: today's volume against
 what that stock normally trades by this time of day (the median of its last 10 sessions at each 5-minute slot, so a busy
@@ -81,6 +81,15 @@ The chance figures assume a random walk at the option's own implied volatility, 
 not a prediction.
 
 **Signals:** the SIGNALS tab is a board with one block per ticker (from your open tabs, and optionally the home page's monitor and chains), one line per timeframe (5 min to week), and one square per indicator: TREND, EMA 9/21, SMA 50, SMA 200, MACD, RSI and Bollinger. Green is bullish, red bearish, white neutral; the deeper the colour, the stronger the reading. Every time a square changes colour it goes into the alert log with that line's squares at that moment, pops up as a toast on whatever page is open, adds to the count on the tab, and can show a browser notification. Filter the log by ticker, line, indicator, colour (green, red, neutral) and period (last hour, today, 7 days); the filter is remembered, and the log keeps the last 1,000 changes. Checks run every 15 seconds while the page is open; changes that happened while it was closed are logged when you come back.
+
+**Timelapse:** SIGNALS → TIMELAPSE replays one ticker's board squares over time, one block per timeframe (1 minute to
+weekly). Each indicator is a strip of colour runs: green, white or red as the board would have shown it when each bar
+closed (rebuilt from the bars, so it doesn't matter whether the page was open), deeper for stronger. On the right, its
+colour now and how long it has held; hover a stretch for when it started and ended. CHANGES lists every change, newest
+first, with how long the colour before it lasted. Lengths are trading time.
+
+**1-minute bars** are a timeframe everywhere the others are (tab charts, the home monitor, the signal board, the
+timelapse), covering the last 5 trading days.
 
 **Home page:** the HOME tab shows every position at once (live P&L, and the simulated P&L from whatever you set on its tab), a market monitor for symbols you watch whether or not you hold them (trend health, RSI, nearest support and resistance), and chains: an anchor symbol with the symbols you link to it, compared by how tightly they move together, who is leading, and where they diverge. On every tab, a dock pinned to the bottom shows the watched symbols; ones linked to the tab's ticker come first.
 

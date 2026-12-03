@@ -88,7 +88,17 @@ const last = (a) => a[a.length - 1];
 
 // The readout at the last close: one light per indicator ("up", "down" or "flat"), each with its value and a
 // plain-language line, and a verdict from the four trend lights (short, medium, long, momentum).
-export function readout(closes, ind = compute(closes)) {
+// "how long ago" in a timeframe's own units: 30 one-minute bars ago is "30 min ago", 3 days of daily bars "3d ago".
+const TF_MINUTES = { "1m": 1, "5m": 5, "15m": 15, "1h": 60 };
+export function barsAgo(n, tf = "1d") {
+  if (TF_MINUTES[tf]) {
+    const m = n * TF_MINUTES[tf];
+    return m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
+  }
+  return tf === "1w" ? `${n}w` : `${n}d`;
+}
+
+export function readout(closes, ind = compute(closes), tf = "1d") {
   const i = closes.length - 1, c = closes[i], out = {};
   const e9 = ind.ema9[i], e21 = ind.ema21[i];
   if (e9 != null && e21 != null) {
@@ -97,7 +107,7 @@ export function readout(closes, ind = compute(closes)) {
       if ((ind.ema9[j] > ind.ema21[j]) !== (e9 > e21)) { flipped = true; break; }
     }
     out.short = { tone: e9 > e21 ? "up" : "down", value: `${e9 > e21 ? "9 > 21" : "9 < 21"}`,
-                  text: flipped ? `crossed ${since === 0 ? "today" : since + "d ago"}` : `for ${since}+ days` };
+                  text: flipped ? `crossed ${since === 0 ? (tf === "1d" ? "today" : "on the last bar") : barsAgo(since, tf) + " ago"}` : `for ${barsAgo(since, tf)}+` };
   }
   const s50 = ind.sma50[i];
   if (s50 != null) out.medium = { tone: c > s50 ? "up" : "down", value: s50.toFixed(2), text: `price ${pctOff(c, s50)} ${c > s50 ? "above" : "below"}` };
@@ -174,8 +184,11 @@ export const BOARD = [
   ["momentum", "MACD"], ["rsi", "RSI"], ["bands", "BOLL"], ["vol", "VOL"],
 ];
 
-export function scores(closes, ind = compute(closes)) {
-  const i = closes.length - 1, c = closes[i], out = {};
+export function scores(closes, ind = compute(closes)) { return scoresAt(closes, ind, closes.length - 1); }
+
+// The scores as they were at bar i (every indicator here only looks back, so this is what the board showed then).
+export function scoresAt(closes, ind, i) {
+  const c = closes[i], out = {};
   if (i < 21) return out;
   const r = [];
   for (let j = i - 19; j <= i; j++) r.push(Math.log(closes[j] / closes[j - 1]));

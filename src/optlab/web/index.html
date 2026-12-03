@@ -59,7 +59,7 @@
           </span></h2>
         <div class="toggles tf-row" id="home-tfs" role="group" aria-label="Timeframe for every trend, level and chain on this page">
           <span class="k">TREND ON</span>
-          <button class="tg" data-tf="5m">5 MIN</button><button class="tg" data-tf="15m">15 MIN</button><button class="tg" data-tf="1h">1 HOUR</button>
+          <button class="tg" data-tf="1m">1 MIN</button><button class="tg" data-tf="5m">5 MIN</button><button class="tg" data-tf="15m">15 MIN</button><button class="tg" data-tf="1h">1 HOUR</button>
           <button class="tg" data-tf="1d">DAILY</button><button class="tg" data-tf="1w">WEEKLY</button>
         </div>
         <div class="mon-grid" id="home-monitor"></div>
@@ -141,12 +141,17 @@
     </div>
 
     <div id="signals" class="home" hidden>
+      <div class="subtabs" role="tablist" aria-label="Signals">
+        <button class="tg" id="sig-sub-board" role="tab">BOARD &amp; ALERTS</button>
+        <button class="tg" id="sig-sub-tl" role="tab">TIMELAPSE</button>
+      </div>
+      <div id="sig-main" class="home">
       <section class="panel">
         <h2><span class="step">&#9638;</span> SIGNAL BOARD <span class="tag">GREEN BULLISH · RED BEARISH · WHITE NEUTRAL</span></h2>
         <div class="sb-controls">
           <div class="toggles" id="sb-tfs" role="group" aria-label="Lines per ticker">
             <span class="k">LINES</span>
-            <button class="tg" data-tf="5m">5 MIN</button><button class="tg" data-tf="15m">15 MIN</button><button class="tg" data-tf="1h">HOUR</button>
+            <button class="tg" data-tf="1m">1 MIN</button><button class="tg" data-tf="5m">5 MIN</button><button class="tg" data-tf="15m">15 MIN</button><button class="tg" data-tf="1h">HOUR</button>
             <button class="tg" data-tf="1d">DAY</button><button class="tg" data-tf="1w">WEEK</button>
           </div>
           <div class="toggles" role="group" aria-label="Which tickers">
@@ -175,6 +180,24 @@
         <p class="hint" id="sb-log-empty">Nothing yet. A line appears here each time a square turns green or red, with the
           whole line as it was at that moment. Changes are checked every 15 seconds while this page is open, on any tab;
           what changed while it was closed is logged when you come back.</p>
+      </section>
+      </div>
+      <section class="panel" id="sig-tl" hidden>
+        <h2><span class="step">&#9719;</span> TIMELAPSE <span class="tag">EVERY CHANGE, HOW LONG EACH COLOUR LASTED</span></h2>
+        <div class="tl-controls">
+          <div class="toggles" id="tl-tickers" role="group" aria-label="Ticker"></div>
+          <div class="toggles" id="tl-tfs" role="group" aria-label="Timeframes"><span class="k">TIMEFRAMES</span>
+            <button class="tg" data-tf="1m">1 MIN</button><button class="tg" data-tf="5m">5 MIN</button><button class="tg" data-tf="15m">15 MIN</button>
+            <button class="tg" data-tf="1h">HOUR</button><button class="tg" data-tf="1d">DAY</button><button class="tg" data-tf="1w">WEEK</button></div>
+        </div>
+        <p class="hint" id="tl-empty" hidden>No tickers yet. Open a tab with a ticker, or add symbols to the home page's monitor.</p>
+        <div id="tl-blocks"></div>
+        <p class="hint">Each strip is one square of the signal board replayed bar by bar: green, white or red as the board
+          would have shown it when each bar closed (deeper = stronger), so nothing depends on having had the page open.
+          On the right, its colour now and for how long. Hover a stretch for when it started and ended. CHANGES lists
+          every change, newest first, with how long the colour before it lasted. Times are when the bar closed; lengths
+          are trading time (nights and weekends don't count). Shown: the last 2 days of 1-minute bars, 5 days of
+          5-minute, 10 days of 15-minute, a month of hourly, a year of daily and 3 years of weekly.</p>
       </section>
     </div>
 
@@ -318,7 +341,7 @@
           <div class="chart-bar">
             <div class="toggles" id="tfs" role="group" aria-label="Timeframe: the size of each candle. Indicators, the trend read and levels follow it.">
               <span class="k">TIMEFRAME</span>
-              <button class="tg" data-tf="5m">5m</button><button class="tg" data-tf="15m">15m</button><button class="tg" data-tf="1h">1h</button>
+              <button class="tg" data-tf="1m">1m</button><button class="tg" data-tf="5m">5m</button><button class="tg" data-tf="15m">15m</button><button class="tg" data-tf="1h">1h</button>
               <button class="tg" data-tf="1d">1D</button><button class="tg" data-tf="1w">1W</button>
             </div>
           </div>
