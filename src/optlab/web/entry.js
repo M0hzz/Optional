@@ -12,8 +12,8 @@
 // THE REPLAY (each trigger becomes one trade; one at a time per rule)
 //   the stock's move is turned into one contract's dollars by the delta you choose: $ = delta x 100 x the move.
 //   It ignores the spread and time decay, so real results are a little worse.
-//   TARGET   your +$ target reached first (on the small timeframe's highs and lows)
-//   STOP     your -$ stop reached first (if both in one bar, the stop is assumed first)
+//   TARGET   your +$ target reached first (on the small timeframe's highs and lows), unless take-profit is off
+//   STOP     your -$ stop reached first (if both in one bar, the stop is assumed first), unless the stop is off
 //   TURN     the middle timeframe's VWAP turned against you on a closed bar: out at that close
 //   TIME     day trades are out by 15:45 (no entries after 15:15); swings after their holding days
 import * as B from "./board.js";
@@ -107,7 +107,7 @@ export function trigger(S, i, side) {
 
 // ------------------------------------------------------------------ the replay
 // series: {tf: series}; opts: {target, stop, delta}. Returns every trade, oldest first.
-export function backtest(ser, trio, { target = 50, stop = 40, delta = 0.5, strict = false } = {}) {
+export function backtest(ser, trio, { target = 50, stop = 40, delta = 0.5, strict = false, useTarget = true, useStop = true } = {}) {
   const D = ser[trio.dir], Sx = ser[trio.setup], T = ser[trio.trig];
   if (!D || !Sx || !T) return [];
   const per = delta * 100, up = target / per, down = stop / per, trades = [];
@@ -124,8 +124,8 @@ export function backtest(ser, trio, { target = 50, stop = 40, delta = 0.5, stric
     for (; j < T.bars.length; j++) {
       const b = T.bars[j], tj = T.ends[j];
       days.add(day(tj));
-      const hitStop = side > 0 ? b.l <= entry - down : b.h >= entry + down;
-      const hitTarget = side > 0 ? b.h >= entry + up : b.l <= entry - up;
+      const hitStop = useStop && (side > 0 ? b.l <= entry - down : b.h >= entry + down);
+      const hitTarget = useTarget && (side > 0 ? b.h >= entry + up : b.l <= entry - up);
       if (hitStop) { exit = entry - side * down; how = "stop"; break; }
       if (hitTarget) { exit = entry + side * up; how = "target"; break; }
       const si = lastClosed(Sx, tj);
@@ -138,7 +138,7 @@ export function backtest(ser, trio, { target = 50, stop = 40, delta = 0.5, stric
     }
     if (exit == null) break;                                   // still running at the end of the data
     const move = side * (exit - entry);
-    trades.push({ i, t, at: T.bars[i].d, side, entry, exit, how, move, pct: (100 * move) / entry, pnl: how === "target" ? target : how === "stop" ? -stop : move * per,
+    trades.push({ i, j, t, at: T.bars[i].d, exitAt: T.bars[j].d, side, entry, exit, how, move, pct: (100 * move) / entry, pnl: how === "target" ? target : how === "stop" ? -stop : move * per,
                   hour: Math.floor((t % 1440) / 60), bars: j - i, why: dir.text, against: !!dir.against });
     i = j + 1;
   }

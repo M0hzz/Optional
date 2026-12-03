@@ -645,3 +645,10 @@ table.wn-heat, table.wn-combos { border-collapse: collapse; font-size: 12px; wid
 .en-drivers .k { display: block; width: 100%; }
 .en-drv { font-size: 11px; padding: 2px 7px; border: 1px solid #2c3a7a; border-radius: 3px; cursor: help; }
 .en-drv.up { color: var(--lime); border-color: rgba(125, 255, 90, 0.4); } .en-drv.down { color: var(--red); border-color: rgba(255, 77, 109, 0.4); }
+
+.en-chart { margin-top: 8px; }
+.en-chart-bar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.en-chart-bar .hint { margin: 0; font-size: 11px; }
+.en-canvas { display: block; width: 100%; height: 260px; margin-top: 6px; background: #050816; border: 1px solid var(--grid); border-radius: 3px; }
+.en-legend { margin: 4px 0 0; font-size: 10px; }
+.en-list li { cursor: pointer; } .en-list li:hover { background: #111a40; }

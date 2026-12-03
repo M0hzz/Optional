@@ -211,6 +211,8 @@
           <div class="toggles" id="en-tickers" role="group" aria-label="Ticker"></div>
           <div class="toggles" id="en-delta" role="group" aria-label="Contract delta"><span class="k">CONTRACT DELTA</span>
             <button class="tg" data-delta="0.3">0.30</button><button class="tg" data-delta="0.5">0.50</button><button class="tg" data-delta="0.7">0.70</button></div>
+          <button class="tg" id="en-tp" title="Sell at the take-profit. Off: the trade rides on until the stop, the middle timeframe turning, or the time limit">TAKE PROFIT</button>
+          <button class="tg" id="en-sl" title="Sell at the stop. Off: the trade rides on until the take-profit, the middle timeframe turning, or the time limit">STOP LOSS</button>
           <button class="tg" id="en-strict" title="Also require the BIAS (unbroken demand vs supply zones) to agree with the direction">STRICT: BIAS MUST AGREE</button>
           <button class="tg" id="en-alerts" title="Pop up when a set says ENTER, while the page is open (on any tab)">ALERT ME</button>
           <span class="k" id="en-rules"></span>
@@ -222,6 +224,7 @@
           <li><b>The rule, for calls</b> (puts are the mirror image). 1 DIRECTION on the big timeframe: VWAP and EMA 9 green (STRICT: and the bias not BEAR). 2 SETUP on the middle one: in its last 3 closed bars the price dipped to VWAP or into a demand zone, and it isn't inside a supply zone. 3 TRIGGER on the small one: VWAP and EMA 9 turn green together on a bar, without heavy selling volume. Entry at that bar's close.</li>
           <li><b>The replay</b> runs the rule bar by bar over every bar the app has, using only bars that had closed at each moment, and treats each entry as a trade with your GO rules: out at +target or &minus;stop (if both happen inside one bar, the stop counts), when the middle timeframe's VWAP turns against you, at 15:45 for day trades (no entries after 15:15), or after the holding days for swings. One contract's dollars are the stock's move &times; the delta &times; 100: no spread or time decay, so real results are a little worse.</li>
           <li><b>How much history:</b> as far as the small timeframe's bars reach (1-minute: 5 days; 5-minute: 10; 15-minute: a month; hourly: 6 months). A handful of entries proves nothing: compare the win rate with the coin-flip yardstick (a random entry hits a +$50 target before a &minus;$40 stop about 44% of the time) and look for a fair sample.</li>
+          <li><b>Charts:</b> SHOW ON CHART under a set draws its trades on the trigger timeframe's candles (FROM WINNERS: its picks on the history it never saw, on its entry bars): &#9650; a call entry, &#9660; a put entry, &#9679; the exit (green gain, red loss), dotted lines for the take-profit and stop while open, VWAP in cyan. EARLIER / LATER page through; click a trade in a list to centre on it. TAKE PROFIT and STOP LOSS switch those exits off and on for every set.</li>
           <li><b>Now:</b> ENTER when the trigger fired on the latest or the previous closed small bar; GET READY when direction and setup are in place; WAIT when only the direction is; NO TRADE otherwise. BY ENTRY HOUR shows when in the day the rule's entries won.</li>
         </ul>
       </section>

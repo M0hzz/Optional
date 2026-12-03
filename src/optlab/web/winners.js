@@ -8,6 +8,8 @@
 //              low the worst (the reverse for a put), with time decay charged by the calendar.
 // A WIN        the value reached entry x (1 + target) before it fell to entry x (1 - stop) (both in one bar: the stop
 //              counts) and before the time ran out: 15:45 the same day for day trades, or the holding days for swings.
+//              With no target (take-profit off) the trade runs to the stop or the time, and wins if it's up then.
+//              exitGain is the option's gain when the trade ended (+target, -stop, or its value at the time limit).
 // HINDSIGHT    picking winners after the fact always looks good. The question is whether an indicator picture came
 //              before winners more often than before everything else: each state's win rate is compared with the
 //              overall rate, and two-condition combinations found on the first 70% of the history are checked on the
@@ -42,18 +44,20 @@ export function simulate(S, i, side, { target = 0.1, stop = 0.1, dte = 7, days =
   const b0 = S.bars[i], S0 = b0.c, K = S0, isCall = side > 0, t0 = S.ends[i];
   const T0 = dte / 365, p0 = bsPrice(S0, K, T0, sigma, isCall);
   if (!(p0 > 0)) return null;
-  const day = Math.floor(t0 / 1440), up = p0 * (1 + target), down = stop == null ? -Infinity : p0 * (1 - stop);
-  let best = 0, tradingDays = new Set([day]);
+  const day = Math.floor(t0 / 1440), up = target == null ? Infinity : p0 * (1 + target), down = stop == null ? -Infinity : p0 * (1 - stop);
+  let best = 0, last = 0, tradingDays = new Set([day]);
+  const timeUp = (j) => ({ win: target == null ? last > 0 : false, gain: best, exitGain: last, at: j, premium: p0, how: "time" });
   for (let j = i + 1; j < S.bars.length; j++) {
     const tj = S.ends[j], dj = Math.floor(tj / 1440);
     tradingDays.add(dj);
-    if (!days && (dj !== day || tj % 1440 > LAST_CALL)) return { win: false, gain: best, at: j - 1, premium: p0, how: "time" };
-    if (days && tradingDays.size > days + 1) return { win: false, gain: best, at: j - 1, premium: p0, how: "time" };
+    if (!days && (dj !== day || tj % 1440 > LAST_CALL)) return timeUp(j - 1);
+    if (days && tradingDays.size > days + 1) return timeUp(j - 1);
     const T = Math.max(T0 - (tj - t0) / 1440 / 365, 1e-5), b = S.bars[j];
     const hi = bsPrice(isCall ? b.h : b.l, K, T, sigma, isCall), lo = bsPrice(isCall ? b.l : b.h, K, T, sigma, isCall);
     best = Math.max(best, hi / p0 - 1);
-    if (lo <= down) return { win: false, gain: best, at: j, premium: p0, how: "stop" };
-    if (hi >= up) return { win: true, gain: hi / p0 - 1, at: j, premium: p0, how: "target" };
+    last = bsPrice(b.c, K, T, sigma, isCall) / p0 - 1;
+    if (lo <= down) return { win: false, gain: best, exitGain: -stop, at: j, premium: p0, how: "stop" };
+    if (hi >= up) return { win: true, gain: hi / p0 - 1, exitGain: target, at: j, premium: p0, how: "target" };
   }
   return null;                                                 // ran out of data before an answer
 }

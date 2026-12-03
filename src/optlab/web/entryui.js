@@ -3,6 +3,7 @@
 // says ENTER.
 import * as E from "./entry.js";
 import * as W from "./winners.js";
+import { drawTrades } from "./tradechart.js";
 
 const KEY = "optlab-sim-entries-v1";
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -14,12 +15,56 @@ const sampleWord = (n) => (n < 10 ? "too few to judge" : n < 30 ? "early read" :
 
 export function createEntries(app) {
   const { $, api } = app;
-  let cfg = { sym: null, delta: 0.5, strict: false, custom: { dir: "1h", setup: "15m", trig: "5m", days: 0 }, alerts: true, open: {} };
+  let cfg = { sym: null, delta: 0.5, strict: false, custom: { dir: "1h", setup: "15m", trig: "5m", days: 0 }, alerts: true, open: {},
+              useTarget: true, useStop: true, chart: {}, win: {} };
   try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { /* defaults */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* private window */ } };
   const data = new Map();                // `${sym}|${tf}` -> {series, at, err}
   const lastCode = new Map();            // `${sym}|${trio}` -> code seen last
   let busy = false;
+  const draws = [];                      // charts to draw once their cards are on the page
+
+  // ------------------------------------------------------------------ the trade chart under a card
+  // A window of the bars around the trades: the latest stretch to start (2 days of intraday bars, or 150 bars),
+  // EARLIER / LATER to page, and clicking a trade in a list centres on it.
+  function chartBlock(id, S, trades, note) {
+    const wrap = el("div", "en-chart");
+    const btn = el("button", "tg", cfg.chart[id] ? "HIDE CHART" : "SHOW ON CHART");
+    btn.setAttribute("aria-pressed", !!cfg.chart[id]);
+    btn.addEventListener("click", () => { cfg.chart[id] = !cfg.chart[id]; save(); render(); });
+    const bar = el("div", "en-chart-bar");
+    bar.append(btn);
+    wrap.append(bar);
+    if (!cfg.chart[id] || !S) return wrap;
+    const n = S.bars.length, perDay = S.tf === "1m" ? 390 : S.tf === "5m" ? 78 : S.tf === "15m" ? 26 : S.tf === "1h" ? 7 : 1;
+    const span = Math.min(n, perDay > 1 ? perDay * 2 : 150);
+    let w = cfg.win[id];
+    if (!w || w.a == null) w = cfg.win[id] = { a: n - span, b: n - 1, n, focus: null };
+    else if (w.n !== n) {                                   // new bars: follow them only if you were at the latest
+      if (w.b >= (w.n ?? n) - 1) { const len = w.b - w.a + 1; w.b = n - 1; w.a = Math.max(0, n - len); }
+      w.a = Math.min(w.a, n - 1); w.b = Math.min(w.b, n - 1); w.n = n;
+    }
+    const page = (dir) => { const len = w.b - w.a + 1; w.a = Math.max(0, Math.min(n - len, w.a + dir * Math.round(len * 0.8))); w.b = w.a + len - 1; w.focus = null; save(); render(); };
+    const earlier = el("button", "tg", "◀ EARLIER"), later = el("button", "tg", "LATER ▶"), latest = el("button", "tg", "LATEST");
+    earlier.addEventListener("click", () => page(-1));
+    later.addEventListener("click", () => page(1));
+    latest.addEventListener("click", () => { cfg.win[id] = null; save(); render(); });
+    const inView = trades.filter((t) => t.j >= w.a && t.i <= w.b).length;
+    bar.append(earlier, later, latest, el("span", "hint", `${when(S.bars[w.a].d)} – ${when(S.bars[w.b].d)} · ${inView} of ${trades.length} trades in view${note ? ` · ${note}` : ""}`));
+    const cv = el("canvas", "en-canvas");
+    wrap.append(cv, el("p", "hint en-legend", "▲ call entry · ▼ put entry · ● exit (green gain, red loss) · dotted: take-profit and stop while open · cyan: VWAP"));
+    draws.push(() => drawTrades(cv, { bars: S.bars, vwap: S.cb?.vwap || [], trades, a: w.a, b: w.b, focus: w.focus }));
+    return wrap;
+  }
+  // centre a card's chart on one trade
+  function focusTrade(id, t) {
+    const w = cfg.win[id] || {}, len = w.a != null ? w.b - w.a + 1 : 160;
+    const mid = Math.round((t.i + t.j) / 2), n = w.n ?? Infinity;
+    cfg.win[id] = { ...w, a: Math.max(0, mid - Math.floor(len / 2)), b: Math.max(0, mid - Math.floor(len / 2)) + len - 1, focus: t.i };
+    if (cfg.win[id].b >= n) { cfg.win[id].b = n - 1; cfg.win[id].a = Math.max(0, n - len); }
+    cfg.chart[id] = true;
+    save(); render();
+  }
 
   const trios = () => [...E.TRIOS, { id: "custom", name: "CUSTOM", ...cfg.custom }];
 
@@ -93,6 +138,37 @@ export function createEntries(app) {
       }
       box.append(d);
     }
+    // its picks on the history it never saw, played out with your exits
+    const S = s[mode.tf], tradesW = [];
+    for (const sd of [1, -1]) {
+      for (const c of L.sides[sd].pr?.picks || []) {
+        const r = W.simulate(S, c.i, sd, { target: cfg.useTarget ? w.target : null, stop: cfg.useStop ? w.stop : null, dte: w.dte, days: mode.days, sigma: c.sigma });
+        if (!r) continue;
+        tradesW.push({ i: c.i, j: r.at, side: sd, entry: S.bars[c.i].c, exit: S.bars[r.at].c, good: r.exitGain > 0, gain: r.exitGain, how: r.how, d: c.d,
+                       label: `${r.exitGain >= 0 ? "+" : "−"}${Math.abs(Math.round(100 * r.exitGain))}%` });
+      }
+    }
+    tradesW.sort((p, q) => p.i - q.i);
+    if (tradesW.length) {
+      const wins = tradesW.filter((t) => t.good).length, avg = tradesW.reduce((x, t) => x + t.gain, 0) / tradesW.length;
+      box.append(el("p", "", `Its ${tradesW.length} picks on history it never saw, played out with ${cfg.useTarget ? `take-profit +${pctW(w.target)}` : "no take-profit"} and ${cfg.useStop && w.stop != null ? `stop −${pctW(w.stop)}` : "no stop"}: ${wins} ended up, average ${avg >= 0 ? "+" : "−"}${Math.abs(Math.round(100 * avg))}% on the option.`));
+      const det = el("details", "en-trades");
+      det.open = !!cfg.open.winners;
+      det.addEventListener("toggle", () => { cfg.open.winners = det.open; save(); });
+      det.append(el("summary", "", `ITS PICKS (${tradesW.length})`));
+      const ul = el("ol", "en-list");
+      for (const t of [...tradesW].reverse()) {
+        const li = el("li", t.good ? "up" : "down");
+        li.append(el("span", "", when(t.d)), el("b", "", t.side > 0 ? "CALLS" : "PUTS"), el("span", "", `${t.entry.toFixed(2)} → ${t.exit.toFixed(2)}`),
+          el("span", "", HOW[t.how]), el("b", "", t.label));
+        li.title = "click to see it on the chart";
+        li.addEventListener("click", () => focusTrade("winners", t));
+        ul.append(li);
+      }
+      det.append(ul);
+      box.append(det);
+    }
+    box.append(chartBlock("winners", S, tradesW, "its picks on history it never saw"));
     return box;
   }
   const nowKey = () => { const c = app.clock(); return E.keyOf(c.day, Math.min(Math.max(c.minute, 0), 1439)); };
@@ -140,7 +216,7 @@ export function createEntries(app) {
   function card(trio, s, rules) {
     const box = el("section", "en-card");
     const p = E.present(s, trio, nowKey(), cfg.strict);
-    const trades = E.backtest(s, trio, { target: rules.target, stop: rules.stop, delta: cfg.delta, strict: cfg.strict });
+    const trades = E.backtest(s, trio, { target: rules.target, stop: rules.stop, delta: cfg.delta, strict: cfg.strict, useTarget: cfg.useTarget, useStop: cfg.useStop });
     const st = E.stats(trades);
     const code = p.code === "ENTER" ? (p.side > 0 ? "ENTER CALLS" : "ENTER PUTS") : p.code;
     box.classList.add(p.code === "ENTER" ? (p.side > 0 ? "enter-call" : "enter-put") : p.code === "GET READY" ? "ready" : "idle");
@@ -190,13 +266,19 @@ export function createEntries(app) {
         const li = el("li", x.pnl > 0 ? "up" : "down");
         li.append(el("span", "", when(x.at)), el("b", "", x.side > 0 ? "CALLS" : "PUTS"), el("span", "", `${x.entry.toFixed(2)} → ${x.exit.toFixed(2)}`),
           el("span", "", HOW[x.how]), el("b", "", money(x.pnl)));
-        li.title = `${x.why}${x.against ? " (against the bias)" : ""}`;
+        li.title = `${x.why}${x.against ? " (against the bias)" : ""} · click to see it on the chart`;
+        li.addEventListener("click", () => focusTrade(trio.id, x));
         ul.append(li);
       }
       det.append(ul);
       hist.append(det);
     }
     box.append(hist);
+    const per = cfg.delta * 100;
+    box.append(chartBlock(trio.id, s[trio.trig], trades.map((x) => ({
+      i: x.i, j: x.j, side: x.side, entry: x.entry, exit: x.exit, good: x.pnl > 0, label: money(x.pnl),
+      tp: cfg.useTarget ? x.entry + x.side * rules.target / per : null, sl: cfg.useStop ? x.entry - x.side * rules.stop / per : null,
+    }))));
     return box;
   }
 
@@ -232,7 +314,9 @@ export function createEntries(app) {
     for (const b of $("en-delta").querySelectorAll("button")) b.setAttribute("aria-pressed", +b.dataset.delta === cfg.delta);
     $("en-strict").setAttribute("aria-pressed", cfg.strict);
     $("en-alerts").setAttribute("aria-pressed", cfg.alerts);
-    $("en-rules").textContent = `target +$${rules.target} · stop −$${rules.stop} (your GO rules)`;
+    $("en-rules").textContent = `${cfg.useTarget ? `take-profit +$${rules.target}` : "no take-profit"} · ${cfg.useStop ? `stop −$${rules.stop}` : "no stop"} (your GO rules)`;
+    $("en-tp").setAttribute("aria-pressed", cfg.useTarget);
+    $("en-sl").setAttribute("aria-pressed", cfg.useStop);
     if (!cfg.sym) { $("en-cards").replaceChildren(el("p", "hint", "No tickers yet. Open a tab with a ticker, or add symbols to the home page's monitor.")); $("en-now").replaceChildren(); return; }
     const s = ser(cfg.sym);
     // the summary: the most actionable set right now
@@ -250,10 +334,15 @@ export function createEntries(app) {
     banner.replaceChildren(
       el("b", "", !top || top.p.code === "LOADING" ? "LOADING…" : top.p.code === "ENTER" ? `ENTER ${top.p.side > 0 ? "CALLS" : "PUTS"} · ${cfg.sym}` : top.p.code === "GET READY" ? `GET READY · ${cfg.sym}` : `NOTHING TO DO NOW · ${cfg.sym}`),
       el("span", "", top && top.p.code !== "LOADING" ? `${top.t.name}: ${top.p.text}` : ""));
+    draws.length = 0;
     $("en-cards").replaceChildren(winnersCard(s), el("h3", "wn-h", "RULE-BASED SETS (VWAP + EMA 9 across three timeframes)"), ...trios().map((t) => card(t, s, rules)));
+    for (const d of draws.splice(0)) d();
   }
 
   $("en-strict").addEventListener("click", () => { cfg.strict = !cfg.strict; save(); render(); });
+  $("en-tp").addEventListener("click", () => { cfg.useTarget = !cfg.useTarget; save(); render(); });
+  $("en-sl").addEventListener("click", () => { cfg.useStop = !cfg.useStop; save(); render(); });
+  window.addEventListener("resize", () => { if (app.visible()) render(); });
   $("en-alerts").addEventListener("click", () => { cfg.alerts = !cfg.alerts; save(); render(); });
   for (const b of $("en-delta").querySelectorAll("button")) b.addEventListener("click", () => { cfg.delta = +b.dataset.delta; save(); render(); });
   return { refresh, render };

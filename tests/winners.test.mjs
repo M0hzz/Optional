@@ -87,3 +87,17 @@ test("learning from winners: weights, the chance now, and the proof on unseen hi
   assert.ok(pr.wins / pr.picks.length > pr.any.wins / pr.any.n + 0.2, "and they beat any moment there");
   assert.equal(W.learn(cands.slice(0, 10), 1), null, "too little to learn from");
 });
+
+test("no take-profit: the option rides to the stop or the clock", () => {
+  const S = fake("5m", day([100, 100, 100.3, 100.6, 101, 101.5, 102]));
+  const r = W.simulate(S, 0, 1, { target: null, stop: 0.1, dte: 7, sigma: 0.2 });
+  assert.equal(r, null, "still running at the end of the data");
+  const full = fake("5m", day(Array.from({ length: 78 }, (_, k) => 100 + 0.03 * k)));
+  const t = W.simulate(full, 0, 1, { target: null, stop: 0.1, dte: 7, sigma: 0.2 });
+  assert.equal(t.how, "time");
+  assert.equal(t.win, true);
+  assert.ok(t.exitGain > 0.5, "held to 15:45 on a steady climb");
+  const s = W.simulate(full, 0, -1, { target: null, stop: null, dte: 7, sigma: 0.2 });
+  assert.equal(s.how, "time", "no stop either: only the clock ends it");
+  assert.ok(s.exitGain < -0.3);
+});

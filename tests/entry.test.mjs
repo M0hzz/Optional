@@ -106,3 +106,16 @@ test("now: ENTER, GET READY, WAIT, NO TRADE", () => {
   s["1h"].st.ema9 = s["1h"].st.ema9.map(() => -1);
   assert.equal(E.present(s, trio, E.keyOf("2026-12-01", 700)).code, "NO TRADE");
 });
+
+test("take-profit and stop can be switched off", () => {
+  const trio = E.TRIOS.find((x) => x.id === "day");
+  const up = E.backtest(scenario(), trio, { useTarget: false });
+  assert.equal(up.length, 1);
+  assert.notEqual(up[0].how, "target", "no take-profit: it rides on");
+  assert.ok(up[0].pnl > 50, "past the old target");
+  assert.equal(up[0].exitAt.slice(0, 10), "2026-12-01");
+  const down = E.backtest(scenario(-0.1), trio, { useStop: false });
+  assert.notEqual(down[0].how, "stop");
+  assert.ok(down[0].pnl < -40, "no stop: the loss runs past it");
+  assert.ok(down[0].j > down[0].i);
+});
