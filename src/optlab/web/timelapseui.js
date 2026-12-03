@@ -79,6 +79,62 @@ export function createTimelapse(app) {
     render();
   }
 
+  // ------------------------------------------------------------------ rows (shared by both layouts)
+  const cls = (st) => (st > 0 ? "g" : st < 0 ? "r" : "w");
+  const pctShort = (p) => `${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p).toFixed(2)}%`;
+  // An indicator's row: its label (with, under PRICE, its average move while green and while red), the strip of colour
+  // runs placed by place(r) -> [left, width] (0-1), and its colour at the end with how long it held.
+  function indicatorRow(grid, k, label, list, place, tf, stats, endWords) {
+    const key = el("span", "tl-key", label);
+    const st = stats?.[k];
+    if (cfg.price && st) {
+      const part = (s, word) => (st[s] ? `${word} ${pctShort(st[s].avg)}` : "");
+      for (const t of [part(1, "G"), part(-1, "R")].filter(Boolean)) key.append(el("small", "", t));
+      key.title = ["1", "0", "-1"].filter((s) => st[s]).map((s) => `While ${WORD[s].toLowerCase()} (${st[s].n} finished stretches): `
+        + `the price moved ${pctShort(st[s].avg)} on average and rose in ${Math.round(100 * st[s].up)}% of them`).join("\n");
+    }
+    grid.append(key);
+    const strip = el("div", "tl-strip");
+    for (const r of list) {
+      const [x, w] = place(r);
+      const seg = el("i", `tl-seg ${cls(r.state)}`);
+      seg.style.left = `${100 * x}%`;
+      seg.style.width = `${100 * w}%`;
+      seg.style.setProperty("--a", (r.state === 0 ? 0.5 : 0.3 + 0.7 * Math.min(1, Math.abs(r.peak))).toFixed(2));
+      seg.title = `${label}: ${WORD[r.state]} from ${closeLabel(r.from, tf)} to ${closeLabel(r.to, tf)} · lasted ${TL.lasted(r.i1 - r.i0 + 1, tf)}`
+        + (cfg.price ? `\nPrice while ${WORD[r.state].toLowerCase()}: ${TL.moveText(r.move, r.pct)}${r.ongoing ? " so far" : ""} (${r.p0.toFixed(2)} → ${r.p1.toFixed(2)})` : "");
+      if (cfg.price && w >= 0.045) seg.append(el("em", "", pctShort(r.pct)));
+      strip.append(seg);
+    }
+    grid.append(strip);
+    const last = list.at(-1);
+    const tail = el("span", `tl-now ${last ? cls(last.state) : ""}`, last ? `${WORD[last.state]} · ${TL.lasted(last.i1 - last.i0 + 1, tf)}` : "—");
+    if (last) {
+      tail.title = endWords(label, last);
+      if (cfg.price) tail.append(el("small", last.move > 0 ? "up" : last.move < 0 ? "down" : "", `${TL.moveText(last.move, last.pct)}${last.ongoing ? " so far" : ""}`));
+    }
+    grid.append(tail);
+  }
+  // The price over the same stretch, on the same axis: pts [{x (0-1), p}].
+  function priceRow(grid, pts) {
+    if (!cfg.price || pts.length < 2) return;
+    grid.append(el("span", "tl-key", "PRICE"));
+    const lo = Math.min(...pts.map((q) => q.p)), hi = Math.max(...pts.map((q) => q.p)), span = hi - lo || 1;
+    const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1000 100");
+    svg.setAttribute("preserveAspectRatio", "none");
+    const line = document.createElementNS(NS, "polyline");
+    line.setAttribute("points", pts.map((q) => `${(1000 * q.x).toFixed(1)},${(96 - 92 * (q.p - lo) / span).toFixed(1)}`).join(" "));
+    line.setAttribute("vector-effect", "non-scaling-stroke");
+    svg.append(line);
+    const box = el("div", "tl-price");
+    box.append(svg, el("span", "tl-hi", hi.toFixed(2)), el("span", "tl-lo", lo.toFixed(2)));
+    box.title = `Close from ${pts[0].p.toFixed(2)} to ${pts.at(-1).p.toFixed(2)}; high ${hi.toFixed(2)}, low ${lo.toFixed(2)}`;
+    grid.append(box);
+    const a = pts[0].p, z = pts.at(-1).p;
+    grid.append(el("span", `tl-now ${z > a ? "g" : z < a ? "r" : "w"}`, `${z.toFixed(2)} · ${TL.moveText(z - a, (100 * (z - a)) / a)}`));
+  }
+
   // ------------------------------------------------------------------ one timeframe
   function block(tf) {
     const d = data.get(`${cfg.sym}|${tf}`), box = el("section", "tl-block");
@@ -91,25 +147,11 @@ export function createTimelapse(app) {
     if (days) return linkedBlock(tf, d, box, head, days);
     const { runs, changes, start, end } = d.tl, bars = d.bars, span = end - start + 1;
     head.append(el("span", "", `${closeLabel(bars[start].d, tf)} → ${closeLabel(bars[end].d, tf)} · ${span} bars · ${changes.length} changes`));
-    const grid = el("div", "tl-grid");
+    const grid = el("div", "tl-grid"), stats = cfg.price ? TL.colourStats(runs) : null;
+    priceRow(grid, bars.slice(start, end + 1).map((x, j) => ({ x: (j + 0.5) / span, p: x.c })));
     for (const [k, label] of TL.KEYS) {
-      grid.append(el("span", "tl-key", label));
-      const strip = el("div", "tl-strip"), list = runs[k];
-      for (const r of list) {
-        const seg = el("i", `tl-seg ${r.state > 0 ? "g" : r.state < 0 ? "r" : "w"}`);
-        seg.style.left = `${(100 * (r.i0 - start)) / span}%`;
-        seg.style.width = `${(100 * (r.i1 - r.i0 + 1)) / span}%`;
-        const a = r.state === 0 ? 0.5 : 0.3 + 0.7 * Math.min(1, Math.abs(r.peak));
-        seg.style.setProperty("--a", a.toFixed(2));
-        seg.title = `${label}: ${WORD[r.state]} from ${closeLabel(r.from, tf)} to ${closeLabel(r.to, tf)} · lasted ${TL.lasted(r.i1 - r.i0 + 1, tf)}`;
-        strip.append(seg);
-      }
-      grid.append(strip);
-      const now = list.at(-1);
-      const tail = el("span", `tl-now ${now ? (now.state > 0 ? "g" : now.state < 0 ? "r" : "w") : ""}`,
-        now ? `${WORD[now.state]} · ${TL.lasted(now.i1 - now.i0 + 1, tf)}` : "—");
-      if (now) tail.title = `${label} has been ${WORD[now.state].toLowerCase()} since ${closeLabel(now.from, tf)} (${now.text})`;
-      grid.append(tail);
+      indicatorRow(grid, k, label, runs[k], (r) => [(r.i0 - start) / span, (r.i1 - r.i0 + 1) / span], tf, stats,
+        (lab, r) => `${lab} has been ${WORD[r.state].toLowerCase()} since ${closeLabel(r.from, tf)} (${r.text})`);
     }
     // time marks under the strips: days for intraday, months for daily, years for weekly
     grid.append(el("span"));
@@ -139,24 +181,11 @@ export function createTimelapse(app) {
       return box;
     }
     if (cut.first.slice(0, 10) > days[0]) head.append(el("span", "tl-warn", `${TF_NAME[tf].toLowerCase()} bars only reach back to ${shortDay(cut.first)}`));
-    const grid = el("div", "tl-grid");
+    const grid = el("div", "tl-grid"), stats = cfg.price ? TL.colourStats(cut.runs) : null;
+    priceRow(grid, d.bars.map((x) => ({ at: TL.placeBar(x.d, tf, days), p: x.c })).filter((q) => q.at).map((q) => ({ x: (q.at[0] + q.at[1]) / 2, p: q.p })));
     for (const [k, label] of TL.KEYS) {
-      grid.append(el("span", "tl-key", label));
-      const strip = el("div", "tl-strip"), list = cut.runs[k];
-      for (const r of list) {
-        const seg = el("i", `tl-seg ${r.state > 0 ? "g" : r.state < 0 ? "r" : "w"}`);
-        seg.style.left = `${100 * r.x0}%`;
-        seg.style.width = `${100 * (r.x1 - r.x0)}%`;
-        seg.style.setProperty("--a", (r.state === 0 ? 0.5 : 0.3 + 0.7 * Math.min(1, Math.abs(r.peak))).toFixed(2));
-        seg.title = `${label}: ${WORD[r.state]} from ${closeLabel(r.from, tf)} to ${closeLabel(r.to, tf)} · lasted ${TL.lasted(r.i1 - r.i0 + 1, tf)}`;
-        strip.append(seg);
-      }
-      grid.append(strip);
-      const end = list.at(-1);
-      const tail = el("span", `tl-now ${end ? (end.state > 0 ? "g" : end.state < 0 ? "r" : "w") : ""}`,
-        end ? `${WORD[end.state]} · ${TL.lasted(end.i1 - end.i0 + 1, tf)}` : "—");
-      if (end) tail.title = `At the period's end ${label} was ${WORD[end.state].toLowerCase()}, from ${closeLabel(end.from, tf)} to ${closeLabel(end.to, tf)}`;
-      grid.append(tail);
+      indicatorRow(grid, k, label, cut.runs[k], (r) => [r.x0, r.x1 - r.x0], tf, stats,
+        (lab, r) => `At the period's end ${lab} was ${WORD[r.state].toLowerCase()}, from ${closeLabel(r.from, tf)} to ${closeLabel(r.to, tf)}`);
     }
     grid.append(el("span"));
     const axis = el("div", "tl-axis"), every = days.length > 15 ? 5 : 1;
@@ -181,7 +210,8 @@ export function createTimelapse(app) {
       const li = el("li", `tl-ch ${c.to > 0 ? "g" : c.to < 0 ? "r" : "w"}`);
       li.append(el("span", "tl-when", closeLabel(c.at, tf)), el("b", "", c.label),
         el("span", "tl-move", `${WORD[c.from]} → ${WORD[c.to]}`),
-        el("span", "tl-after", c.after ? `after ${TL.lasted(c.after.bars, tf)} ${WORD[c.from].toLowerCase()}` : ""),
+        el("span", "tl-after", c.after ? `after ${TL.lasted(c.after.bars, tf)} ${WORD[c.from].toLowerCase()}`
+          + (cfg.price && c.after.move != null ? ` · ${TL.moveText(c.after.move, c.after.pct)}` : "") : ""),
         el("small", "", c.text));
       ul.append(li);
     }
@@ -200,6 +230,7 @@ export function createTimelapse(app) {
       return b;
     }));
     for (const b of $("tl-tfs").querySelectorAll("button")) b.setAttribute("aria-pressed", cfg.tfs.includes(b.dataset.tf));
+    $("tl-price").setAttribute("aria-pressed", !!cfg.price);
     const pre = $("tl-period");
     if (!pre.querySelector("button[data-p]")) {
       const std = el("button", "tg", "STANDARD");
@@ -230,6 +261,7 @@ export function createTimelapse(app) {
     $("tl-blocks").replaceChildren(...(cfg.sym ? TFS.filter((t) => cfg.tfs.includes(t)).map(block) : []));
   }
 
+  $("tl-price").addEventListener("click", () => { cfg.price = !cfg.price; save(); render(); });
   // a custom period: both dates set (in either order) links every timeframe to it
   for (const id of ["tl-from", "tl-to"]) {
     $(id).addEventListener("change", () => {

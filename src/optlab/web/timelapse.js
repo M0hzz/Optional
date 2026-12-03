@@ -41,8 +41,10 @@ export function volScores(bars, tf) {
   return out;
 }
 
-// The timeline of one timeframe: for each indicator, its colour runs [{state, from, to, i0, i1, peak, text}] over the
-// last `show` bars (from/to are bar times; i0/i1 bar indexes into `bars`), and every change, newest first.
+// The timeline of one timeframe: for each indicator, its colour runs [{state, from, to, i0, i1, peak, text, p0, p1,
+// move, pct, ongoing}] over the last `show` bars (from/to are bar times; i0/i1 bar indexes into `bars`), and every
+// change, newest first. The price move of a run is while that colour showed: from the close where the indicator turned
+// it (bar i0) to the close where it changed again (bar i1 + 1), or to the latest close if it still holds.
 export function timeline(bars, tf, show = SHOW[tf] ?? 300) {
   const closes = bars.map((b) => b.c), ind = I.compute(closes), vol = volScores(bars, tf);
   const start = Math.max(21, bars.length - show);
@@ -73,6 +75,20 @@ export function timeline(bars, tf, show = SHOW[tf] ?? 300) {
                      after: before ? { bars: before.i1 - before.i0 + 1, from: before.from } : null });
     });
     delete list.pre;
+  }
+  const n = closes.length;
+  for (const [k] of KEYS) {
+    for (const r of runs[k]) {
+      r.ongoing = r.i1 === n - 1;
+      r.p0 = closes[r.i0];
+      r.p1 = closes[Math.min(r.i1 + 1, n - 1)];
+      r.move = r.p1 - r.p0;
+      r.pct = r.p0 ? (100 * r.move) / r.p0 : 0;
+    }
+  }
+  for (const c of changes) {
+    const list = runs[c.key], j = list.findIndex((r) => r.i0 === c.i);
+    if (j > 0) c.after = { ...c.after, move: list[j - 1].move, pct: list[j - 1].pct };
   }
   changes.sort((a, b) => b.i - a.i || KEYS.findIndex(([k]) => k === a.key) - KEYS.findIndex(([k]) => k === b.key));
   return { runs, changes, start, end: bars.length - 1 };
@@ -143,4 +159,21 @@ export function inPeriod(tl, bars, tf, days) {
   const changes = tl.changes.filter((c) => placeBar(c.at, tf, days));
   const covered = bars.some((b) => placeBar(b.d, tf, days));
   return { runs, changes, covered, first: bars[0]?.d };
+}
+
+// Each indicator's average price move while it showed each colour (finished runs only), over the runs given.
+export function colourStats(runs) {
+  const out = {};
+  for (const [k] of KEYS) {
+    const acc = { 1: [], 0: [], "-1": [] };
+    for (const r of runs[k] || []) if (!r.ongoing) acc[r.state].push(r.pct);
+    out[k] = Object.fromEntries(Object.entries(acc).map(([st, xs]) => [st, xs.length ? { n: xs.length, avg: xs.reduce((a, b) => a + b, 0) / xs.length, up: xs.filter((x) => x > 0).length / xs.length } : null]));
+  }
+  return out;
+}
+
+// "+$2.31 (+0.31%)"
+export function moveText(move, pct) {
+  const sign = move > 0 ? "+" : move < 0 ? "−" : "";
+  return `${sign}$${Math.abs(move).toFixed(2)} (${sign}${Math.abs(pct).toFixed(2)}%)`;
 }

@@ -88,3 +88,22 @@ test("linked period: one axis for every timeframe", () => {
   assert.ok(cut.changes.every((c) => days.includes(c.at)));
   assert.equal(TL.inPeriod(tl, daily, "1d", TL.tradingDays("2027-01-04", "2027-01-08")).covered, false);
 });
+
+test("price moves while each colour showed", () => {
+  const t = TL.timeline(days, "1d", 100);
+  const ema = t.runs.short, closes = days.map((b) => b.c);
+  for (const r of ema) {
+    assert.equal(r.p0, closes[r.i0]);
+    assert.equal(r.p1, closes[Math.min(r.i1 + 1, closes.length - 1)]);
+    assert.ok(Math.abs(r.pct - (100 * (r.p1 - r.p0)) / r.p0) < 1e-9);
+  }
+  assert.equal(ema.at(-1).ongoing, true);
+  assert.ok(ema[0].move > 0, "the green run while rising made money");
+  const ch = t.changes.find((c) => c.key === "short" && c.after);
+  const before = ema.find((r) => r.i1 + 1 === ch.i);
+  assert.equal(ch.after.move, before.move);
+  const st = TL.colourStats(t.runs);
+  assert.ok(st.short[1].avg > 0 && st.short[1].n >= 1);
+  assert.equal(TL.moveText(2.314, 0.3125), "+$2.31 (+0.31%)");
+  assert.equal(TL.moveText(-1.5, -0.2), "−$1.50 (−0.20%)");
+});

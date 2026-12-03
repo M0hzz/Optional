@@ -545,7 +545,7 @@ table.scan-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .tl-block { margin: 14px 0; padding: 10px 12px; background: #070c20; border: 1px solid var(--grid); border-radius: 4px; }
 .tl-head { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; margin-bottom: 8px; }
 .tl-head b { font-size: 14px; letter-spacing: 0.1em; color: var(--cyan); } .tl-head span { color: var(--dim); font-size: 11px; }
-.tl-grid { display: grid; grid-template-columns: 76px minmax(0, 1fr) 150px; gap: 3px 10px; align-items: center; }
+.tl-grid { display: grid; grid-template-columns: 82px minmax(0, 1fr) 170px; gap: 3px 10px; align-items: center; }
 .tl-key { font-size: 10px; letter-spacing: 0.06em; color: var(--dim); white-space: nowrap; }
 .tl-strip { position: relative; height: 16px; background: #0b1128; border-radius: 2px; overflow: hidden; }
 .tl-seg { position: absolute; top: 0; bottom: 0; }
@@ -557,7 +557,7 @@ table.scan-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .tl-axis span { position: absolute; top: 0; padding-left: 2px; border-left: 1px solid #2c3a7a; white-space: nowrap; }
 .tl-changes { margin-top: 8px; } .tl-changes summary { cursor: pointer; font-size: 11px; letter-spacing: 0.08em; color: var(--cyan); }
 .tl-log { list-style: none; margin: 6px 0 0; padding: 0; max-height: 320px; overflow: auto; font-size: 12px; }
-.tl-ch { display: grid; grid-template-columns: 110px 90px 140px 170px minmax(0, 1fr); gap: 8px; padding: 3px 0; border-top: 1px dashed var(--grid); align-items: baseline; }
+.tl-ch { display: grid; grid-template-columns: 110px 90px 140px 270px minmax(0, 1fr); gap: 8px; padding: 3px 0; border-top: 1px dashed var(--grid); align-items: baseline; }
 .tl-ch .tl-when, .tl-ch small { color: var(--dim); font-size: 11px; }
 .tl-ch.g .tl-move { color: var(--lime); } .tl-ch.r .tl-move { color: var(--red); } .tl-ch.w .tl-move { color: var(--ink); }
 .tl-after { color: var(--amber); font-size: 11px; }
@@ -571,3 +571,12 @@ table.scan-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .tl-dates input { margin-left: 4px; padding: 3px 6px; font: 12px var(--mono); color: var(--ink); background: #050816; border: 1px solid #2c3a7a; border-radius: 3px; color-scheme: dark; }
 .tl-dates.on input { border-color: var(--cyan); }
 .tl-warn { color: var(--amber) !important; }
+
+.tl-key small { display: block; font-size: 9px; letter-spacing: 0; color: var(--dim); white-space: nowrap; }
+.tl-seg em { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 9px; font-weight: 800; color: #050816; overflow: hidden; white-space: nowrap; }
+.tl-seg.w em { color: #0b1128; }
+.tl-now small { display: block; font-size: 9px; font-weight: 400; } .tl-now small.up { color: var(--lime); } .tl-now small.down { color: var(--red); }
+.tl-price { position: relative; height: 46px; background: #050816; border: 1px solid var(--grid); border-radius: 2px; }
+.tl-price svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tl-price polyline { fill: none; stroke: #eaf6ff; stroke-width: 1.4; }
+.tl-price span { position: absolute; right: 3px; font-size: 9px; color: var(--dim); } .tl-hi { top: 1px; } .tl-lo { bottom: 1px; }

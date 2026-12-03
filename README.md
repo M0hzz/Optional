@@ -89,7 +89,11 @@ colour now and how long it has held; hover a stretch for when it started and end
 first, with how long the colour before it lasted. Lengths are trading time. Set a PERIOD (TODAY, 2 DAYS, 5 DAYS,
 1 MONTH, or your own FROM and TO dates) to link every timeframe to the same days on one shared axis, so a moment sits
 at the same place in every block (days the market was closed drop out); STANDARD goes back to each timeframe's own
-stretch. A timeframe whose bars don't reach back that far says so.
+stretch. A timeframe whose bars don't reach back that far says so. $ PRICE (on/off) adds the price over each
+timeframe on the same axis and, on every stretch of colour, how much the price moved while it lasted, in dollars and
+percent: from the close where the indicator turned that colour to the close where it changed again, or to now. The
+change log shows the move during the colour that ended, and each indicator's name its average move while green and
+while red.
 
 **1-minute bars** are a timeframe everywhere the others are (tab charts, the home monitor, the signal board, the
 timelapse), covering the last 5 trading days.
