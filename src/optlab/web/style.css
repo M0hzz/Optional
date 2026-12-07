@@ -167,6 +167,7 @@ body.has-dock { padding-bottom: 84px; }
 .tg.ema[aria-pressed="true"] { border-color: #ffe066; color: #ffe066; background: rgba(255, 224, 102, 0.1); }
 .tg.sma50[aria-pressed="true"] { border-color: #9db4ff; color: #9db4ff; background: rgba(157, 180, 255, 0.1); }
 .tg.sma200[aria-pressed="true"] { border-color: #c9cfdf; color: #c9cfdf; background: rgba(201, 207, 223, 0.1); }
+.tg.frvp[aria-pressed="true"] { border-color: #ff9f1a; color: #ff9f1a; background: rgba(255, 159, 26, 0.1); }
 .tg.bb[aria-pressed="true"] { border-color: #7f8fb8; color: #b6c1e0; background: rgba(127, 143, 184, 0.12); }
 .events { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; font-size: 11px; color: var(--dim); }
 .ev { padding: 4px 8px; border: 1px solid; border-radius: 3px; letter-spacing: 0.06em; font-weight: 700; }

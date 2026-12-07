@@ -14,7 +14,7 @@ const C = {
   up: "#26d07c", down: "#ff4d6d", upSim: "rgba(38, 208, 124, 0.55)", downSim: "rgba(255, 77, 109, 0.55)",
   res: "#ff8a3d", sup: "#3db8ff", strike: "#ffc531", be: "#eaf6ff",
   ema9: "#ffe066", ema21: "#ff7ae6", sma50: "#9db4ff", sma200: "#c9cfdf", bb: "#7f8fb8",
-  svwap: "#3d8bff", svwap1: "rgba(255, 166, 61, 0.85)", svwapUp2: "rgba(255, 77, 109, 0.7)", svwapLo2: "rgba(38, 208, 124, 0.7)",
+  poc: "#ff9f1a", va: "rgba(91, 160, 255, 0.9)", svwap: "#3d8bff", svwap1: "rgba(255, 166, 61, 0.85)", svwapUp2: "rgba(255, 77, 109, 0.7)", svwapLo2: "rgba(38, 208, 124, 0.7)",
   story: "#7dff5a", roll: "#ffffff", band: "rgba(125, 255, 90, 0.10)",
   vol: "rgba(111, 126, 168, 0.55)", volSim: "rgba(125, 255, 90, 0.35)",
 };
@@ -36,6 +36,7 @@ export class PriceChart {
   // m: {bars, histLen, futureBars, closes, ind, overlays, osc, levels, strike, breakeven, band, story, roll,
   //     simBars, simVol, lever, markers, defaultBars, svwap}
   //   svwap: the regular-session VWAP and bands ({vwap, u1, l1, u2, l2, start} per bar, from board.js), or null
+  //   frvp: the fixed-range volume profile of the last 100 bars (board.js volumeProfile), or null
   //   rvol: time-of-day cumulative RVOL per bar (board.js), for the lower pane when osc is "rvol"
   setModel(m, view) {
     const prevLast = this.m ? this.lastSlot() : null;
@@ -237,6 +238,26 @@ export class PriceChart {
       band(sv.u2, sv.u1, "rgba(255, 77, 109, 0.06)");
       band(sv.l1, sv.l2, "rgba(38, 208, 124, 0.06)");
     }
+    // fixed-range volume profile: rows growing left from the right edge (down volume then up, the value area in blue),
+    // with the POC and value-area lines from the profile's first bar
+    if (m.frvp) {
+      const p = m.frvp, maxW = (x1 - x0) * 0.22, big = Math.max(...p.total);
+      for (let r = 0; r < p.total.length; r++) {
+        if (!(p.total[r] > 0)) continue;
+        const yT = Y(p.lo + (r + 1) * p.rowH), yB = Y(p.lo + r * p.rowH), wAll = Math.max(1, p.total[r] / big * maxW);
+        const wDn = wAll * p.down[r] / p.total[r], inVA = r >= p.vaLowRow && r <= p.vaHighRow;
+        g.fillStyle = inVA ? "rgba(61, 139, 255, 0.30)" : "rgba(255, 77, 109, 0.28)";
+        g.fillRect(x1 - wAll, yT + 0.5, wDn, Math.max(yB - yT - 1, 1));
+        g.fillStyle = inVA ? "rgba(61, 139, 255, 0.45)" : "rgba(38, 208, 124, 0.28)";
+        g.fillRect(x1 - wAll + wDn, yT + 0.5, wAll - wDn, Math.max(yB - yT - 1, 1));
+      }
+      const xs = Math.max(x0, X(this._slot(p.start)));
+      for (const [v, color, width, dash] of [[p.poc, C.poc, 2, []], [p.vah, C.va, 1, [5, 4]], [p.val, C.va, 1, [5, 4]]]) {
+        g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash);
+        g.beginPath(); g.moveTo(xs, Y(v)); g.lineTo(x1, Y(v)); g.stroke();
+      }
+      g.setLineDash([]);
+    }
     // Bollinger fill under the lines
     if (m.overlays.bb && m.ind) {
       const { up, lo: bl } = m.ind.bb;
@@ -383,6 +404,7 @@ export class PriceChart {
     // legend (top left)
     let lx = x0 + 6;
     const legend = [...overlays.filter((o) => o[3]).map((o) => [o[3], o[1]])];
+    if (m.frvp) legend.push(["POC", C.poc], ["VAH/VAL", C.va]);
     if (m.levels.length) legend.push(["RES", C.res], ["SUP", C.sup]);
     for (const [label, color] of legend) { g.fillStyle = color; g.fillText(label, lx, P.top + 12 + (m.futureBars > 0 ? 14 : 0)); lx += g.measureText(label).width + 10; }
     // x axis: dates for real days, D+n for simulated ones

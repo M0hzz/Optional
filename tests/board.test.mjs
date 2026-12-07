@@ -66,7 +66,7 @@ test("the board's dead band", () => {
   assert.equal(B.stateOf(0.25), 1);
   assert.equal(B.stateOf(0.15, 1), 1);
   assert.equal(B.stateOf(0.15, 0), 0);
-  assert.deepEqual(B.BOARD.map(([k]) => k), ["vwap", "svwap", "zone", "bias", "ema9", "vol", "rvol"]);
+  assert.deepEqual(B.BOARD.map(([k]) => k), ["vwap", "svwap", "zone", "bias", "ema9", "vol", "rvol", "frvp"]);
 });
 
 test("the session VWAP starts again at each open and grows bands from the session's spread", () => {
@@ -124,4 +124,37 @@ test("time-of-day cumulative RVOL: today's running volume against earlier sessio
   assert.equal(sq(2.1).mark, "2×");
   assert.equal(sq(2.5).s, 1);
   assert.match(sq(1.6).text, /1\.60× .* ELEVATED/);
+});
+
+test("fixed-range volume profile: POC, value area grown towards the busier side, and the square", () => {
+  // 20 bars: 10 heavy ones sitting at 100-101, the rest light and spread up to 110
+  const bars = [];
+  for (let k = 0; k < 10; k++) bars.push({ d: `a${k}`, o: 100.2, h: 100.9, l: 100, c: 100.8, v: 1000 });
+  for (let k = 0; k < 10; k++) bars.push({ d: `b${k}`, o: 101 + k * 0.9, h: 101 + k * 0.9 + 0.9, l: 101 + k * 0.9, c: 101 + k * 0.9 + 0.1, v: 10 });
+  const p = B.volumeProfile(bars, bars.length - 1, { lookback: 100, rows: 10, valueArea: 70, min: 20 });
+  assert.equal(p.lo, 100); assert.ok(Math.abs(p.hi - 110) < 1e-9);
+  assert.equal(p.rowH, 1);
+  assert.equal(p.pocRow, 0, "the heavy bars sit in the bottom row");
+  assert.equal(p.poc, 100.5);
+  const all = p.total.reduce((a, x) => a + x, 0);
+  assert.ok(Math.abs(all - 10 * 1000 - 10 * 10) < 1e-9, "every share counted once");
+  assert.equal(p.down[0], 0, "up bars land in up");
+  assert.equal(p.vaLowRow, 0); assert.equal(p.vaHighRow, 0, "the bottom row alone holds over 70%");
+  assert.equal(p.val, 100); assert.equal(p.vah, 101);
+  assert.equal(B.volumeProfile(bars.slice(0, 19)), null, "not before 20 bars");
+  // a tie grows the value area upwards
+  const flat = Array.from({ length: 20 }, (_, k) => ({ d: `f${k}`, o: 0, h: 3, l: 0, c: 1, v: 30 }));
+  const q = B.volumeProfile(flat, 19, { lookback: 100, rows: 3, valueArea: 50, min: 20 });
+  assert.equal(q.pocRow, 0); assert.equal(q.vaHighRow, 1); assert.equal(q.vaLowRow, 0);
+  // the square
+  const s = B.frvpSeries(bars);
+  assert.equal(s.poc[18], null); assert.ok(Math.abs(s.poc[19] - (100 + 0.5 / 3)) < 1e-9, "30 rows by default");
+  const at = (c) => { const b = Array.from({ length: 30 }, (_, k) => ({ d: "", o: 100, h: 100, l: 100, c: k === 25 ? c : 100 + (k % 2) * 0.01, v: 1 })); return B.boardAt(b, { vwap: [], ema9: [], frvp: { poc: Array(30).fill(100), vah: Array(30).fill(102), val: Array(30).fill(98), rowH: Array(30).fill(0.5) } }, 25).frvp; };
+  assert.equal(B.stateOf(at(102.1).s), 1, "above the value area");
+  assert.equal(at(104).s, 1);
+  assert.equal(B.stateOf(at(97.9).s), -1, "below it");
+  assert.equal(B.stateOf(at(101.9).s), 0, "inside it");
+  assert.ok(at(101).s > 0 && at(99).s < 0, "leaning to the POC's side");
+  assert.equal(at(100.1).mark, "POC");
+  assert.match(at(103).text, /above the value area .*POC 100\.00/);
 });

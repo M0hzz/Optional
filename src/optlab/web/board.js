@@ -15,6 +15,9 @@
 //     bars only: on daily and weekly bars each bar is its own session, so there's nothing to average.
 //   "Time-of-Day Cumulative RVOL" (20 previous sessions; 1.5 high, 0.8 low): the volume since the 09:30 open divided by
 //     the average of the same running total at the same bar of the previous sessions that reached it. Intraday only.
+//   "Fixed-Range Volume Profile" (100 bars, 30 rows, 70% value area): the last 100 bars' range cut into 30 price rows;
+//     each bar's volume is shared evenly across the rows its high-low touches. The POC is the busiest row; the value
+//     area grows out from it, a row at a time towards the busier neighbour (above on a tie), until it holds 70%.
 //
 // Squares (s from -1 to 1; the board turns green at +0.2 and red at -0.2, see stateOf):
 //   VWAP      close above VWAP is green, below red (the script colours bars the same way), deeper the further away
@@ -26,9 +29,12 @@
 //   VOL       the bar's volume against normal for it, signed by its direction (vol.js / timelapse.js)
 //   RVOL      time-of-day cumulative RVOL: green at 1.5x or more (deepest, marked 2x, at 2 or more), red under 0.8x,
 //             white between: how busy the session is so far, not which way it's going
+//   FRVP      close above the value area green, below it red (full colour half a value area beyond); inside it white,
+//             leaning towards the side of the POC it's on; marked POC when the close is in the POC's row
 import { ema, sma } from "./ind.js";
 
-export const BOARD = [["vwap", "VWAP"], ["svwap", "S-VWAP"], ["zone", "S&D ZONE"], ["bias", "BIAS"], ["ema9", "EMA 9"], ["vol", "VOL"], ["rvol", "RVOL"]];
+export const BOARD = [["vwap", "VWAP"], ["svwap", "S-VWAP"], ["zone", "S&D ZONE"], ["bias", "BIAS"], ["ema9", "EMA 9"], ["vol", "VOL"], ["rvol", "RVOL"], ["frvp", "FRVP"]];
+export const FRVP = { lookback: 100, rows: 30, valueArea: 70, min: 20 };
 export const RVOL = { lookback: 20, high: 1.5, low: 0.8 };
 export const SETTINGS = { vwapLength: 20, zoneWidth: 0.5, maxZones: 5 };
 
@@ -100,6 +106,44 @@ export function todRVOL(bars, lookback = RVOL.lookback) {
   return out;
 }
 
+// The volume profile of the `lookback` bars ending at bar `end` (as the script draws it on the last bar), or null:
+// {start, end, lo, hi, rowH, up, down, total, pocRow, poc, vaLowRow, vaHighRow, val, vah}
+export function volumeProfile(bars, end = bars.length - 1, opt = FRVP) {
+  const start = Math.max(0, end - opt.lookback + 1), rows = opt.rows;
+  if (end < 0 || end - start + 1 < Math.min(opt.min, opt.lookback)) return null;
+  let lo = Infinity, hi = -Infinity;
+  for (let j = start; j <= end; j++) { lo = Math.min(lo, bars[j].l); hi = Math.max(hi, bars[j].h); }
+  const rowH = (hi - lo) / rows;
+  if (!(rowH > 0)) return null;
+  const up = new Array(rows).fill(0), down = new Array(rows).fill(0), total = new Array(rows).fill(0);
+  const row = (p) => Math.max(0, Math.min(rows - 1, Math.floor((p - lo) / rowH)));
+  for (let j = start; j <= end; j++) {
+    const b = bars[j], r0 = row(b.l), r1 = row(b.h), share = (b.v || 0) / Math.max(1, r1 - r0 + 1), side = b.c >= b.o ? up : down;
+    for (let r = r0; r <= r1; r++) side[r] += share;
+  }
+  let all = 0, pocRow = 0;
+  for (let r = 0; r < rows; r++) { total[r] = up[r] + down[r]; all += total[r]; if (total[r] > total[pocRow]) pocRow = r; }
+  let vl = pocRow, vh = pocRow, acc = total[pocRow];
+  const target = all * opt.valueArea / 100;
+  while (acc < target && (vl > 0 || vh < rows - 1)) {
+    const below = vl > 0 ? total[vl - 1] : -1, above = vh < rows - 1 ? total[vh + 1] : -1;
+    if (above >= below && vh < rows - 1) acc += total[++vh];
+    else if (vl > 0) acc += total[--vl];
+  }
+  return { start, end, lo, hi, rowH, up, down, total, pocRow, poc: lo + (pocRow + 0.5) * rowH,
+    vaLowRow: vl, vaHighRow: vh, val: lo + vl * rowH, vah: lo + (vh + 1) * rowH };
+}
+
+// POC and value area at every bar (each bar's own last-100-bar profile)
+export function frvpSeries(bars, opt = FRVP) {
+  const n = bars.length, out = { poc: new Array(n).fill(null), vah: new Array(n).fill(null), val: new Array(n).fill(null), rowH: new Array(n).fill(null) };
+  for (let i = 0; i < n; i++) {
+    const p = volumeProfile(bars, i, opt);
+    if (p) { out.poc[i] = p.poc; out.vah[i] = p.vah; out.val[i] = p.val; out.rowH[i] = p.rowH; }
+  }
+  return out;
+}
+
 // Everything the squares need, bar by bar: VWAP, EMA 9, the zones' life story, and each bar's zone state.
 export function computeBoard(bars, opt = SETTINGS) {
   const n = bars.length, L = opt.vwapLength, W = opt.zoneWidth / 100;
@@ -145,7 +189,7 @@ export function computeBoard(bars, opt = SETTINGS) {
     inZone[i] = inD && !inS ? 1 : inS && !inD ? -1 : 0;
     zoneAt[i] = inS || inD ? { supply: inS ? { ...inS } : null, demand: inD ? { ...inD } : null } : null;
   }
-  return { vwap, ema9, atr, inZone, activeS, activeD, zoneAt, created, supply, demand, session: sessionVWAP(bars), rvol: todRVOL(bars) };
+  return { vwap, ema9, atr, inZone, activeS, activeD, zoneAt, created, supply, demand, session: sessionVWAP(bars), rvol: todRVOL(bars), frvp: frvpSeries(bars) };
 }
 
 // The squares at bar i (what the board showed when that bar closed).
@@ -180,6 +224,15 @@ export function boardAt(bars, cb, i) {
     const word = rv >= 2 ? "EXCEPTIONAL" : rv >= high ? "ELEVATED" : rv < low ? "LOW" : "NORMAL";
     const n = cb.rvol.slot[i] + 1;
     out.rvol = { s, mark: rv >= 2 ? "2×" : "", text: `${rv.toFixed(2)}× the volume by this point of the session (bar ${n}) than the average of the previous sessions: ${word}` };
+  }
+  const poc = cb.frvp?.poc[i];
+  if (poc != null) {
+    const vah = cb.frvp.vah[i], val = cb.frvp.val[i], va = Math.max(vah - val, 1e-9), f = (x) => x.toFixed(2);
+    const s = c > vah ? 0.2 + 0.8 * Math.min(1, (c - vah) / (va / 2)) : c < val ? -(0.2 + 0.8 * Math.min(1, (val - c) / (va / 2)))
+      : 0.19 * Math.max(-1, Math.min(1, c >= poc ? (c - poc) / Math.max(vah - poc, 1e-9) : -(poc - c) / Math.max(poc - val, 1e-9)));
+    const where = c > vah ? "above the value area" : c < val ? "below the value area" : `inside the value area, ${c >= poc ? "above" : "below"} the POC`;
+    out.frvp = { s, mark: Math.abs(c - poc) <= cb.frvp.rowH[i] / 2 ? "POC" : "",
+      text: `price ${where} (VAH ${f(vah)}, POC ${f(poc)}, VAL ${f(val)}; volume profile of the last ${FRVP.lookback} bars)` };
   }
   const e = cb.ema9[i];
   if (e != null) out.ema9 = { s: clamp((c - e) / (1.5 * unit)), text: `price ${off(c, e)} vs EMA 9 ${e.toFixed(2)}` };

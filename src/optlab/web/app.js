@@ -7,7 +7,7 @@ import { createSignals } from "./signals.js";
 import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
 import * as DC from "./decide.js";
-import { sessionVWAP, todRVOL } from "./board.js";
+import { sessionVWAP, todRVOL, volumeProfile } from "./board.js";
 import * as SC from "./scan.js";
 import * as V from "./vol.js";
 
@@ -16,6 +16,7 @@ const POLL_MS = 15000;
 const SAVE_KEY = "optlab-sim-tabs-v1";
 const OLD_KEY = "optlab-sim-pick";
 const MAX_TABS = 8;
+const ON_BY_DEFAULT = new Set(["svwap", "frvp"]);    // chart lines added after tabs were saved: on unless turned off
 const KEEP = ["id", "sym", "side", "budget", "pick", "exp", "horizon", "seed", "scenario", "lever", "levelR", "levelS", "overlays", "osc",
               "range", "autoR", "autoS", "tf", "hbars", "scan"];
 
@@ -666,7 +667,7 @@ function renderTab() {
   $("lv-r").value = st.levelR;
   $("lv-s").value = st.levelS;
   $("l-vol").value = st.lever.volume;
-  for (const b of $("overlays").children) b.setAttribute("aria-pressed", b.dataset.o === "svwap" ? st.overlays.svwap !== false : !!st.overlays[b.dataset.o]);
+  for (const b of $("overlays").children) b.setAttribute("aria-pressed", ON_BY_DEFAULT.has(b.dataset.o) ? st.overlays[b.dataset.o] !== false : !!st.overlays[b.dataset.o]);
   renderRanges();
   $("sig-pick-src").textContent = `TREND ON ${LV.TF_LABEL[st.tf] || "DAILY"} BARS`;
   if (chart) chart.view = st.view ? { ...st.view } : null;
@@ -1172,6 +1173,7 @@ function drawChart(view) {
     simVol, lever: st.contract ? { s: hiIdx + L.day * u.spd / u.spb, p: L.price } : null, markers: view.ev,
     svwap: u.intraday && st.overlays.svwap !== false ? sessionVWAP(bars) : null,
     rvol: u.intraday && st.osc === "rvol" ? todRVOL(bars).rvol : null,
+    frvp: st.overlays.frvp !== false ? volumeProfile(bars) : null,
     defaultBars: LV.rangeBars(st.tf, st.range),
   }, st.view);
   if (!st.view) st.view = { ...chart.view };
@@ -1425,7 +1427,7 @@ function wire() {
   $("reset").addEventListener("click", () => resetLevers());
   for (const b of $("overlays").children) {
     b.addEventListener("click", () => {
-      const k = b.dataset.o, on = k === "svwap" ? st.overlays.svwap !== false : !!st.overlays[k];
+      const k = b.dataset.o, on = ON_BY_DEFAULT.has(k) ? st.overlays[k] !== false : !!st.overlays[k];
       st.overlays[k] = !on;
       b.setAttribute("aria-pressed", !on);
       saveTabs();

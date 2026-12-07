@@ -173,7 +173,8 @@
           each 09:30 open, full colour at its 1-sigma band and marked &plusmn;1&sigma; / &plusmn;2&sigma; beyond the bands. VOL: volume against
           normal for that candle, by its direction. RVOL (intraday): the session's volume since 09:30 against the average of
           the previous 20 sessions at the same bar; green at 1.5&times; and over (marked 2&times; from 2), red under 0.8&times;, white between:
-          how busy, not which way. Hover a square for its numbers.</p>
+          how busy, not which way. FRVP: the volume profile of the last 100 bars; close above its value area green, below red,
+          inside white (marked POC at the busiest price). Hover a square for its numbers.</p>
       </section>
 
       <section class="panel">
@@ -375,6 +376,7 @@
               <button class="tg sma200" data-o="sma200" aria-pressed="false">SMA 200</button>
               <button class="tg bb" data-o="bb" aria-pressed="false">BOLLINGER</button>
               <button class="tg svwap" data-o="svwap" aria-pressed="true" title="Regular-session VWAP with 1 and 2 standard-deviation bands (intraday timeframes)">S-VWAP</button>
+              <button class="tg frvp" data-o="frvp" aria-pressed="true" title="Fixed-range volume profile of the last 100 bars: POC (orange), value area (blue, 70% of the volume)">FRVP</button>
               <button class="tg" data-o="vol" aria-pressed="true">VOLUME</button>
             </div>
             <div class="toggles" id="osc-pick" role="group" aria-label="Lower pane">
