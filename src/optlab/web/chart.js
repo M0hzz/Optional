@@ -13,7 +13,7 @@ const C = {
   bg: "#050816", grid: "#151d40", axis: "#6f7ea8", text: "#dfe9ff",
   up: "#26d07c", down: "#ff4d6d", upSim: "rgba(38, 208, 124, 0.55)", downSim: "rgba(255, 77, 109, 0.55)",
   res: "#ff8a3d", sup: "#3db8ff", strike: "#ffc531", be: "#eaf6ff",
-  ema9: "#ffe066", ema21: "#ff7ae6", sma50: "#9db4ff", sma200: "#c9cfdf", bb: "#7f8fb8",
+  vwap: "#2ee6d6", ema9: "#ffe066", ema21: "#ff7ae6", sma50: "#9db4ff", sma200: "#c9cfdf", bb: "#7f8fb8",
   poc: "#ff9f1a", va: "rgba(91, 160, 255, 0.9)", svwap: "#3d8bff", svwap1: "rgba(255, 166, 61, 0.85)", svwapUp2: "rgba(255, 77, 109, 0.7)", svwapLo2: "rgba(38, 208, 124, 0.7)",
   story: "#7dff5a", roll: "#ffffff", band: "rgba(125, 255, 90, 0.10)",
   vol: "rgba(111, 126, 168, 0.55)", volSim: "rgba(125, 255, 90, 0.35)",
@@ -36,6 +36,8 @@ export class PriceChart {
   // m: {bars, histLen, futureBars, closes, ind, overlays, osc, levels, strike, breakeven, band, story, roll,
   //     simBars, simVol, lever, markers, defaultBars, svwap}
   //   svwap: the regular-session VWAP and bands ({vwap, u1, l1, u2, l2, start} per bar, from board.js), or null
+  //   vwapZones: {vwap, zones} from board.js computeBoard: the 20-bar moving VWAP and every supply / demand zone
+  //     ({i, kind, top, bottom, brokeAt?, dropped?}), drawn from the bar that made it until it broke or was dropped
   //   frvp: the fixed-range volume profile of the last 100 bars (board.js volumeProfile), or null
   //   rvol: time-of-day cumulative RVOL per bar (board.js), for the lower pane when osc is "rvol"
   setModel(m, view) {
@@ -238,6 +240,22 @@ export class PriceChart {
       band(sv.u2, sv.u1, "rgba(255, 77, 109, 0.06)");
       band(sv.l1, sv.l2, "rgba(38, 208, 124, 0.06)");
     }
+    // supply (red) and demand (green) zones, each from its bar until it broke, was dropped or the last bar
+    if (m.vwapZones) {
+      const end = m.histLen - 1;
+      g.save(); g.beginPath(); g.rect(x0, P.top, x1 - x0, P.bot - P.top); g.clip();
+      for (const z of m.vwapZones.zones) {
+        const last = Math.min(z.brokeAt ?? z.dropped ?? end, end);
+        if (last < a - 1 || z.i > b + 1) continue;
+        const xa = X(this._slot(z.i)), xb = X(this._slot(last)) + (last === end ? slotW / 2 : 0), yT = Y(z.top), yB = Y(z.bottom);
+        const dem = z.kind === "demand", live = z.brokeAt == null && z.dropped == null;
+        g.fillStyle = dem ? `rgba(38, 208, 124, ${live ? 0.16 : 0.07})` : `rgba(255, 77, 109, ${live ? 0.16 : 0.07})`;
+        g.fillRect(xa, yT, Math.max(xb - xa, 2), yB - yT);
+        g.strokeStyle = dem ? "rgba(38, 208, 124, 0.6)" : "rgba(255, 77, 109, 0.6)"; g.lineWidth = 1;
+        g.setLineDash(live ? [] : [3, 3]); g.strokeRect(xa, yT, Math.max(xb - xa, 2), yB - yT); g.setLineDash([]);
+      }
+      g.restore();
+    }
     // fixed-range volume profile: rows growing left from the right edge (down volume then up, the value area in blue),
     // with the POC and value-area lines from the profile's first bar
     if (m.frvp) {
@@ -439,6 +457,7 @@ export class PriceChart {
     if (ind && O.sma50) out.push([ind.sma50, C.sma50, 1.6, "SMA 50"]);
     if (ind && O.sma200) out.push([ind.sma200, C.sma200, 1.6, "SMA 200"]);
     if (ind && O.bb) out.push([ind.bb.up, C.bb, 1, "BOLLINGER"], [ind.bb.lo, C.bb, 1, null]);
+    if (m.vwapZones) out.push([m.vwapZones.vwap, C.vwap, 2, "VWAP"]);
     const sv = m.svwap;
     if (sv) {
       out.push([sv.vwap, C.svwap, 2, "S-VWAP", sv.start], [sv.u1, C.svwap1, 1, "±1σ", sv.start], [sv.l1, C.svwap1, 1, null, sv.start],
@@ -501,6 +520,7 @@ export class PriceChart {
       if (m.overlays.ema) { add("EMA 9", ind.ema9[s]); add("EMA 21", ind.ema21[s]); }
       if (m.overlays.sma50) add("SMA 50", ind.sma50[s]);
       if (m.overlays.sma200) add("SMA 200", ind.sma200[s]);
+      if (m.vwapZones?.vwap[s] != null) add("VWAP", m.vwapZones.vwap[s]);
       if (m.rvol?.[s] != null) add("RVOL", m.rvol[s]);
       if (m.svwap?.vwap[s] != null) { add("S-VWAP", m.svwap.vwap[s]); add("+1σ / −1σ", m.svwap.u1[s]); rows.push(["", m.svwap.l1[s].toFixed(2)]); }
       add("RSI", ind.rsi[s], 0);

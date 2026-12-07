@@ -163,14 +163,14 @@ export function computeBoard(bars, opt = SETTINGS) {
     const crossUp = ready && b.c > v && close[i - 1] <= pvw, crossDown = ready && b.c < v && close[i - 1] >= pvw;
     const volOk = volMA[i] != null && b.v > volMA[i] * 1.2, momOk = atr[i] != null && Math.abs(b.c - b.o) > atr[i] * 0.5;
     if (crossDown && volOk && momOk) {
-      supply.push({ top: b.h * (1 + W), bottom: v, born: i, touches: 0, broken: false });
-      if (supply.length > opt.maxZones) supply.shift();
-      created.push({ i, kind: "supply", top: b.h * (1 + W), bottom: v });
+      const z = { i, kind: "supply", top: b.h * (1 + W), bottom: v, born: i, touches: 0, broken: false };
+      supply.push(z); created.push(z);
+      if (supply.length > opt.maxZones) supply.shift().dropped = i;
     }
     if (crossUp && volOk && momOk) {
-      demand.push({ top: v, bottom: b.l * (1 - W), born: i, touches: 0, broken: false });
-      if (demand.length > opt.maxZones) demand.shift();
-      created.push({ i, kind: "demand", top: v, bottom: b.l * (1 - W) });
+      const z = { i, kind: "demand", top: v, bottom: b.l * (1 - W), born: i, touches: 0, broken: false };
+      demand.push(z); created.push(z);
+      if (demand.length > opt.maxZones) demand.shift().dropped = i;
     }
     for (const z of supply) {
       if (z.broken) continue;
@@ -248,3 +248,111 @@ export function boardAt(bars, cb, i) {
 }
 
 export const boardScores = (bars) => boardAt(bars, computeBoard(bars), bars.length - 1);
+
+// ---------------------------------------------------------------- the tab's TREND cards, the home page's lights
+// The board at the last bar as cards: {key: {tone, value, text}} (tone up / down / flat; RVOL hot / cold / flat),
+// plus `verdict` (UPTREND when 3 or more of VWAP, S-VWAP, EMA 9, FRVP and BIAS are green and outnumber the red ones,
+// DOWNTREND the other way, else MIXED) and `short` (EMA 9's tone, for the rules that ask about the short term).
+export const TREND_VOTES = ["vwap", "svwap", "ema9", "frvp", "bias"];
+export function readBoard(bars) {
+  if (!bars || bars.length < 30) return null;
+  const cb = computeBoard(bars), i = bars.length - 1, sq = boardAt(bars, cb, i), c = bars[i].c, out = {};
+  const tone = (s) => ["down", "flat", "up"][stateOf(s) + 1];
+  const f = (x) => x.toFixed(2);
+  const side = (s) => (s >= 0 ? "ABOVE" : "BELOW");
+  if (sq.vwap) out.vwap = { tone: tone(sq.vwap.s), value: side(c - cb.vwap[i]), text: `VWAP ${f(cb.vwap[i])}, price ${sq.vwap.text.split(" ")[1]}` };
+  if (sq.svwap) {
+    const dev = cb.session.dev[i], z = dev > 0 ? (c - cb.session.vwap[i]) / dev : 0;
+    out.svwap = { tone: tone(sq.svwap.s), value: sq.svwap.mark || side(c - cb.session.vwap[i]),
+                  text: `${z >= 0 ? "+" : "−"}${Math.abs(z).toFixed(1)}σ from ${f(cb.session.vwap[i])}` };
+  }
+  if (sq.ema9) out.ema9 = { tone: tone(sq.ema9.s), value: side(c - cb.ema9[i]), text: `EMA 9 ${f(cb.ema9[i])}, price ${sq.ema9.text.split(" ")[1]}` };
+  if (sq.frvp) {
+    const p = cb.frvp, st = stateOf(sq.frvp.s);
+    out.frvp = { tone: tone(sq.frvp.s), value: sq.frvp.mark === "POC" ? "AT POC" : st > 0 ? "ABOVE VA" : st < 0 ? "BELOW VA" : "IN VA",
+                 text: `POC ${f(p.poc[i])}, value area ${f(p.val[i])}–${f(p.vah[i])}` };
+  }
+  if (sq.zone) {
+    const z = cb.inZone[i];
+    out.zone = { tone: tone(sq.zone.s), value: z > 0 ? "DEMAND" : z < 0 ? "SUPPLY" : cb.zoneAt[i] ? "BOTH" : "NONE", text: sq.zone.text };
+  }
+  if (sq.bias) {
+    const dD = cb.activeD[i], dS = cb.activeS[i];
+    out.bias = { tone: tone(sq.bias.s), value: dD > dS ? "BULL" : dS > dD ? "BEAR" : "NEUTRAL", text: `${dD} demand vs ${dS} supply zones standing` };
+  }
+  if (sq.rvol) {
+    const rv = cb.rvol.rvol[i], st = stateOf(sq.rvol.s);
+    out.rvol = { tone: st > 0 ? "hot" : st < 0 ? "cold" : "flat", value: `${rv.toFixed(2)}×`,
+                 text: `${rv >= 2 ? "exceptional" : st > 0 ? "busy" : st < 0 ? "quiet" : "normal"} session so far` };
+  }
+  const votes = TREND_VOTES.filter((k) => out[k]);
+  const ups = votes.filter((k) => out[k].tone === "up").length, downs = votes.filter((k) => out[k].tone === "down").length;
+  const v = ups >= 3 && ups > downs ? "up" : downs >= 3 && downs > ups ? "down" : "flat";
+  out.verdict = { tone: v, value: v === "up" ? "UPTREND" : v === "down" ? "DOWNTREND" : "MIXED", text: `${ups} up, ${downs} down of ${votes.length} (${votes.map((k) => BOARD.find(([x]) => x === k)[1]).join(", ")})` };
+  out.short = out.ema9 ? { ...out.ema9 } : null;
+  return out;
+}
+
+// The live price folded into the last bar (it's still forming).
+export function withPrice(bars, price) {
+  if (!bars.length || !(price > 0)) return bars;
+  const out = bars.slice(), b = out.at(-1);
+  out[out.length - 1] = { ...b, c: price, h: Math.max(b.h, price), l: Math.min(b.l, price) };
+  return out;
+}
+
+// Simulated closes as bars after the real ones, so the board can read a simulated future: each opens at the close
+// before it, its volume is the recent median times `volMult`, and its time is the next bar's (intraday: the next
+// session's 09:30 after 16:00; daily: the next weekday; weekly: a week on).
+const STEP_MIN = { "1m": 1, "5m": 5, "15m": 15, "1h": 60 };
+export function extendBars(bars, closes, tf, volMult = 1) {
+  if (!closes.length || !bars.length) return bars;
+  const vols = bars.slice(-20).map((b) => b.v || 0).sort((a, b) => a - b), v = (vols[vols.length >> 1] || 0) * volMult;
+  const out = bars.slice(), pad = (n) => String(n).padStart(2, "0");
+  const day = (s) => new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)));
+  const iso = (t) => `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
+  const nextDay = (s) => { const t = day(s); do t.setUTCDate(t.getUTCDate() + 1); while (t.getUTCDay() === 0 || t.getUTCDay() === 6); return iso(t); };
+  let d = bars.at(-1).d, prev = bars.at(-1).c;
+  for (const c of closes) {
+    const step = STEP_MIN[tf];
+    if (step && d.length > 10) {
+      let m = +d.slice(11, 13) * 60 + +d.slice(14, 16) + step, date = d.slice(0, 10);
+      if (m >= 960) { date = nextDay(date); m = 570; }
+      d = `${date}T${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+    } else if (tf === "1w") { const t = day(d); t.setUTCDate(t.getUTCDate() + 7); d = iso(t); }
+    else d = nextDay(d.slice(0, 10));
+    out.push({ d, o: prev, h: Math.max(prev, c), l: Math.min(prev, c), c, v, sim: true });
+    prev = c;
+  }
+  return out;
+}
+
+// What the board's indicators did from bar `from` on: the markers on the chart and the list under it.
+// levels: {resistance, support} (a price each, or null).
+export function boardEvents(bars, from, levels = {}) {
+  const cb = computeBoard(bars), out = [], c = (i) => bars[i].c;
+  const cross = (a, b, i) => (a(i - 1) == null || b(i - 1) == null || a(i) == null || b(i) == null ? 0
+    : a(i - 1) <= b(i - 1) && a(i) > b(i) ? 1 : a(i - 1) >= b(i - 1) && a(i) < b(i) ? -1 : 0);
+  const R = levels.resistance, F = levels.support, zones = new Map(cb.created.map((z) => [z.i, z]));
+  for (let i = Math.max(from, 1); i < bars.length; i++) {
+    let d;
+    if (R != null && (d = cross(c, () => R, i))) out.push({ i, dir: d, label: d > 0 ? "BREAKS RESISTANCE" : "FALLS BACK UNDER RESISTANCE" });
+    if (F != null && (d = cross(c, () => F, i))) out.push({ i, dir: d, label: d > 0 ? "BACK ABOVE SUPPORT" : "BREAKS SUPPORT" });
+    if ((d = cross(c, (j) => cb.vwap[j], i))) out.push({ i, dir: d, label: d > 0 ? "CROSSES ABOVE VWAP" : "CROSSES BELOW VWAP" });
+    if ((d = cross(c, (j) => cb.ema9[j], i))) out.push({ i, dir: d, label: d > 0 ? "CROSSES ABOVE EMA 9" : "CROSSES BELOW EMA 9" });
+    const sv = cb.session;
+    if (sv.vwap[i] != null && !sv.start[i] && (d = cross(c, (j) => sv.vwap[j], i))) out.push({ i, dir: d, label: d > 0 ? "RECLAIMS S-VWAP" : "LOSES S-VWAP" });
+    if (sv.u2[i] != null && !sv.start[i] && sv.u2[i - 1] != null) {
+      if (c(i) >= sv.u2[i] && c(i - 1) < sv.u2[i - 1]) out.push({ i, dir: 0, label: "STRETCHED: +2σ OVER S-VWAP" });
+      if (c(i) <= sv.l2[i] && c(i - 1) > sv.l2[i - 1]) out.push({ i, dir: 0, label: "STRETCHED: −2σ UNDER S-VWAP" });
+    }
+    const p = cb.frvp;
+    if (p.vah[i] != null && p.vah[i - 1] != null) {
+      if (c(i) > p.vah[i] && c(i - 1) <= p.vah[i - 1]) out.push({ i, dir: 1, label: "BREAKS ABOVE THE VALUE AREA" });
+      if (c(i) < p.val[i] && c(i - 1) >= p.val[i - 1]) out.push({ i, dir: -1, label: "BREAKS BELOW THE VALUE AREA" });
+    }
+    const z = zones.get(i);
+    if (z) out.push({ i, dir: z.kind === "demand" ? 1 : -1, label: z.kind === "demand" ? "NEW DEMAND ZONE" : "NEW SUPPLY ZONE" });
+  }
+  return out;
+}
