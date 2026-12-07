@@ -178,6 +178,11 @@ class Tasty:
             if (r.status_code == 429 or r.status_code >= 500) and attempt < 3:
                 self.sleep((2 ** attempt) * (0.5 + random.random() / 2))
                 continue
+            if r.status_code == 403 and path.startswith("/market-data"):
+                # the login and the chain worked; live quotes are for funded accounts only (Tastytrade's docs)
+                raise MarketError("Tastytrade won't send live quotes to this account (HTTP 403: not permitted). Its API "
+                                  "gives quotes to funded accounts only: fund the account (any amount), wait for the "
+                                  "deposit to clear, then reload. The login itself works.")
             raise MarketError(f"Tastytrade answered HTTP {r.status_code} for {path.split('?')[0]}.")
         raise MarketError("Tastytrade is busy right now. Try again in a moment.")
 

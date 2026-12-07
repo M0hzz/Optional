@@ -129,7 +129,9 @@ Over Tailscale it's the same address as before, `https://<computer>.<tailnet>.ts
 ## Live option quotes from Tastytrade
 
 CBOE's free delayed feed now turns optlab's requests away, so option chains need a Tastytrade account (free API access
-for account holders, real-time quotes). optlab only asks for read access: it can't place, change or cancel an order.
+for account holders, real-time quotes). Tastytrade's API sends quotes to **funded** accounts only: an account with no
+money in it logs in and lists the chain, then gets HTTP 403 on the prices. optlab only asks for read access: it can't
+place, change or cancel an order.
 
 1. On [my.tastytrade.com](https://my.tastytrade.com): **Manage → My Profile → API → OAuth Applications**, create an
    application with the **read** scope only. Copy its **client secret**.

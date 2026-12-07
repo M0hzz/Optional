@@ -183,3 +183,13 @@ def test_theta_is_a_days_decay():
     assert tasty.bs_theta(S, K, T, iv, True) == pytest.approx(-day, rel=0.02)
     dayp = tasty.bs_price(S, K, T, iv, False) - tasty.bs_price(S, K, T - 1 / 365, iv, False)
     assert tasty.bs_theta(S, K, T, iv, False) == pytest.approx(-dayp, rel=0.02)
+
+
+def test_a_403_on_quotes_says_the_account_needs_funding():
+    api = FakeAPI(chain_items())
+    real = api.get
+    api.get = lambda url, **kw: R(403, {"error": {"code": "not_permitted"}}) if url.endswith("/market-data/by-type") else real(url, **kw)
+    t = client(api)
+    t.instruments("SPY")                                       # the chain still loads
+    with pytest.raises(market.MarketError, match="funded accounts only"):
+        t.quotes(equity=["SPY"])
