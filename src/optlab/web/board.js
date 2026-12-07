@@ -13,6 +13,8 @@
 //   "Regular-Session VWAP + Bands": a VWAP that starts again at each 09:30 open and runs through the session (HLC3 x
 //     volume over volume, all since the open), with bands at 1 and 2 volume-weighted standard deviations. Intraday
 //     bars only: on daily and weekly bars each bar is its own session, so there's nothing to average.
+//   "Time-of-Day Cumulative RVOL" (20 previous sessions; 1.5 high, 0.8 low): the volume since the 09:30 open divided by
+//     the average of the same running total at the same bar of the previous sessions that reached it. Intraday only.
 //
 // Squares (s from -1 to 1; the board turns green at +0.2 and red at -0.2, see stateOf):
 //   VWAP      close above VWAP is green, below red (the script colours bars the same way), deeper the further away
@@ -22,9 +24,12 @@
 //   BIAS      unbroken demand zones minus supply zones, a third of the scale per zone
 //   EMA 9     close above EMA 9 green, below red, deeper the further away
 //   VOL       the bar's volume against normal for it, signed by its direction (vol.js / timelapse.js)
+//   RVOL      time-of-day cumulative RVOL: green at 1.5x or more (deepest, marked 2x, at 2 or more), red under 0.8x,
+//             white between: how busy the session is so far, not which way it's going
 import { ema, sma } from "./ind.js";
 
-export const BOARD = [["vwap", "VWAP"], ["svwap", "S-VWAP"], ["zone", "S&D ZONE"], ["bias", "BIAS"], ["ema9", "EMA 9"], ["vol", "VOL"]];
+export const BOARD = [["vwap", "VWAP"], ["svwap", "S-VWAP"], ["zone", "S&D ZONE"], ["bias", "BIAS"], ["ema9", "EMA 9"], ["vol", "VOL"], ["rvol", "RVOL"]];
+export const RVOL = { lookback: 20, high: 1.5, low: 0.8 };
 export const SETTINGS = { vwapLength: 20, zoneWidth: 0.5, maxZones: 5 };
 
 // The colour a score shows (1 green, -1 red, 0 white), with a dead band so a reading at the edge doesn't flicker.
@@ -66,6 +71,31 @@ export function sessionVWAP(bars, m1 = 1, m2 = 2) {
     if (!(v > 0)) { push(null, null, first); continue; }
     const vw = pv / v;
     push(vw, Math.sqrt(Math.max(p2v / v - vw * vw, 0)), first);
+  }
+  return out;
+}
+
+// Time-of-day cumulative RVOL, bar by bar: {rvol, slot, avg, cum} (null outside the session, before there's an
+// earlier session to compare with, and on daily or weekly bars). A bar's slot is its count since the session's first
+// bar; the average is over the previous `lookback` sessions that reached that slot.
+export function todRVOL(bars, lookback = RVOL.lookback) {
+  const n = bars.length, out = { rvol: new Array(n).fill(null), slot: new Array(n).fill(null), avg: new Array(n).fill(null), cum: new Array(n).fill(null) };
+  if (!n || bars[0].d.length <= 10) return out;
+  const past = [];                                 // previous sessions' running totals, oldest first
+  let day = null, cur = null;
+  for (let i = 0; i < n; i++) {
+    const b = bars[i], minute = +b.d.slice(11, 13) * 60 + +b.d.slice(14, 16);
+    if (minute < 570 || minute >= 960) continue;
+    if (b.d.slice(0, 10) !== day) {
+      if (cur) { past.push(cur); if (past.length > lookback) past.shift(); }
+      day = b.d.slice(0, 10); cur = [];
+    }
+    const slot = cur.length, cum = (slot ? cur[slot - 1] : 0) + (b.v || 0);
+    cur.push(cum);
+    const seen = past.filter((s) => s.length > slot).map((s) => s[slot]);
+    const avg = seen.length ? seen.reduce((a, x) => a + x, 0) / seen.length : null;
+    out.slot[i] = slot; out.cum[i] = cum; out.avg[i] = avg;
+    out.rvol[i] = avg > 0 ? cum / avg : null;
   }
   return out;
 }
@@ -115,7 +145,7 @@ export function computeBoard(bars, opt = SETTINGS) {
     inZone[i] = inD && !inS ? 1 : inS && !inD ? -1 : 0;
     zoneAt[i] = inS || inD ? { supply: inS ? { ...inS } : null, demand: inD ? { ...inD } : null } : null;
   }
-  return { vwap, ema9, atr, inZone, activeS, activeD, zoneAt, created, supply, demand, session: sessionVWAP(bars) };
+  return { vwap, ema9, atr, inZone, activeS, activeD, zoneAt, created, supply, demand, session: sessionVWAP(bars), rvol: todRVOL(bars) };
 }
 
 // The squares at bar i (what the board showed when that bar closed).
@@ -140,6 +170,16 @@ export function boardAt(bars, cb, i) {
       text: dev > 0 ? `price ${z >= 0 ? "+" : "−"}${Math.abs(z).toFixed(2)}σ from session VWAP ${f(sv)} (±1σ ${f(cb.session.l1[i])}–${f(cb.session.u1[i])}, ±2σ ${f(cb.session.l2[i])}–${f(cb.session.u2[i])})`
         : `session VWAP ${f(sv)}: the session's first bar, no bands yet`,
     };
+  }
+  const rv = cb.rvol?.rvol[i];
+  if (rv != null) {
+    // the square turns at the script's thresholds: green from 1.5, red under 0.8 (the board's colours start at 0.2)
+    const { high, low } = RVOL;
+    const s = rv >= high ? 0.2 + 0.8 * Math.min(1, (rv - high) / (2 - high)) : rv < low ? -(0.2 + 0.8 * Math.min(1, (low - rv) / 0.4))
+      : 0.19 * (rv >= 1 ? (rv - 1) / (high - 1) : -(1 - rv) / (1 - low));
+    const word = rv >= 2 ? "EXCEPTIONAL" : rv >= high ? "ELEVATED" : rv < low ? "LOW" : "NORMAL";
+    const n = cb.rvol.slot[i] + 1;
+    out.rvol = { s, mark: rv >= 2 ? "2×" : "", text: `${rv.toFixed(2)}× the volume by this point of the session (bar ${n}) than the average of the previous sessions: ${word}` };
   }
   const e = cb.ema9[i];
   if (e != null) out.ema9 = { s: clamp((c - e) / (1.5 * unit)), text: `price ${off(c, e)} vs EMA 9 ${e.toFixed(2)}` };

@@ -171,7 +171,9 @@
           breaks it. BIAS: more unbroken demand zones than supply (green, BULL) or fewer (red, BEAR). EMA 9: close above or
           below the 9-period EMA. S-VWAP (intraday): close above or below the regular-session VWAP, which starts again at
           each 09:30 open, full colour at its 1-sigma band and marked &plusmn;1&sigma; / &plusmn;2&sigma; beyond the bands. VOL: volume against
-          normal for that candle, by its direction. Hover a square for its numbers.</p>
+          normal for that candle, by its direction. RVOL (intraday): the session's volume since 09:30 against the average of
+          the previous 20 sessions at the same bar; green at 1.5&times; and over (marked 2&times; from 2), red under 0.8&times;, white between:
+          how busy, not which way. Hover a square for its numbers.</p>
       </section>
 
       <section class="panel">
@@ -378,6 +380,7 @@
             <div class="toggles" id="osc-pick" role="group" aria-label="Lower pane">
               <button class="tg" data-o="rsi" aria-pressed="true">RSI</button>
               <button class="tg" data-o="macd" aria-pressed="false">MACD</button>
+              <button class="tg" data-o="rvol" aria-pressed="false" title="Time-of-day cumulative RVOL: the session's volume so far against the same point of the previous 20 sessions (intraday timeframes)">RVOL</button>
             </div>
           </div>
           <canvas id="future" class="chart big" aria-label="Interactive chart: candles, volume and RSI or MACD. Scroll or pinch to zoom, drag to pan, hover for values."></canvas>

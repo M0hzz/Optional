@@ -7,7 +7,7 @@ import { createSignals } from "./signals.js";
 import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
 import * as DC from "./decide.js";
-import { sessionVWAP } from "./board.js";
+import { sessionVWAP, todRVOL } from "./board.js";
 import * as SC from "./scan.js";
 import * as V from "./vol.js";
 
@@ -1171,6 +1171,7 @@ function drawChart(view) {
     simBars: roll ? simCandles(roll, roll.upto).map((c) => ({ ...c, s: hiIdx + c.d })) : [],
     simVol, lever: st.contract ? { s: hiIdx + L.day * u.spd / u.spb, p: L.price } : null, markers: view.ev,
     svwap: u.intraday && st.overlays.svwap !== false ? sessionVWAP(bars) : null,
+    rvol: u.intraday && st.osc === "rvol" ? todRVOL(bars).rvol : null,
     defaultBars: LV.rangeBars(st.tf, st.range),
   }, st.view);
   if (!st.view) st.view = { ...chart.view };

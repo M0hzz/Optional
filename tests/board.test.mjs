@@ -66,7 +66,7 @@ test("the board's dead band", () => {
   assert.equal(B.stateOf(0.25), 1);
   assert.equal(B.stateOf(0.15, 1), 1);
   assert.equal(B.stateOf(0.15, 0), 0);
-  assert.deepEqual(B.BOARD.map(([k]) => k), ["vwap", "svwap", "zone", "bias", "ema9", "vol"]);
+  assert.deepEqual(B.BOARD.map(([k]) => k), ["vwap", "svwap", "zone", "bias", "ema9", "vol", "rvol"]);
 });
 
 test("the session VWAP starts again at each open and grows bands from the session's spread", () => {
@@ -96,4 +96,32 @@ test("the session VWAP starts again at each open and grows bands from the sessio
   const down = B.boardAt([...Array(30), ...bars].map((x) => x || { d: "", o: 100, h: 100, l: 100, c: 100, v: 1 }), cb, 41);
   assert.ok(down.svwap.s < -0.2);
   assert.match(down.svwap.text, /σ from session VWAP/);
+});
+
+test("time-of-day cumulative RVOL: today's running volume against earlier sessions' at the same bar", () => {
+  const pad = (n) => String(n).padStart(2, "0");
+  const day = (date, vols) => vols.map((v, k) => ({ d: `${date}T${pad(Math.floor((570 + 5 * k) / 60))}:${pad((570 + 5 * k) % 60)}`, o: 100, h: 100, l: 100, c: 100, v }));
+  const bars = [...day("2026-12-01", [100, 100, 100]), ...day("2026-12-02", [300, 100, 100]), ...day("2026-12-03", [400, 400, 400])];
+  const r = B.todRVOL(bars);
+  assert.equal(r.rvol[0], null, "the first session has nothing to compare with");
+  assert.equal(r.rvol[3], 3, "day 2 bar 1: 300 vs 100");
+  assert.equal(r.rvol[5], 500 / 300, "day 2 bar 3: 500 vs 300 cumulative");
+  // day 3 bar 2: 800 vs the average of 200 and 400
+  assert.equal(r.rvol[7], 800 / 300);
+  assert.equal(r.slot[7], 1);
+  assert.equal(B.todRVOL(day("2026-12-01", [1]).map((b) => ({ ...b, d: b.d.slice(0, 10) }))).rvol[0], null, "daily bars: none");
+  // only the previous `lookback` sessions count
+  const many = [];
+  for (let k = 1; k <= 25; k++) many.push(...day(`2026-11-${pad(k)}`, [k <= 3 ? 1000 : 100]));
+  assert.equal(B.todRVOL(many, 20).rvol.at(-1), 1, "the 1000s fell out of the last 20");
+  // squares at the script's thresholds
+  const flat = Array.from({ length: 30 }, (_, k) => ({ d: "", o: 1, h: 1, l: 1, c: 1 + (k % 2) * 0.01, v: 1 }));
+  const sq = (rv) => B.boardAt(flat, { vwap: [], ema9: [], rvol: { rvol: Array(30).fill(rv), slot: Array(30).fill(4) } }, 25).rvol;
+  assert.equal(B.stateOf(sq(1.5).s), 1, "green from 1.5");
+  assert.equal(B.stateOf(sq(1.45).s), 0);
+  assert.equal(B.stateOf(sq(0.79).s), -1, "red under 0.8");
+  assert.equal(B.stateOf(sq(0.81).s), 0);
+  assert.equal(sq(2.1).mark, "2×");
+  assert.equal(sq(2.5).s, 1);
+  assert.match(sq(1.6).text, /1\.60× .* ELEVATED/);
 });

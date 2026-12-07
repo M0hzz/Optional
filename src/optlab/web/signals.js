@@ -152,7 +152,7 @@ export function createSignals(app) {
     const sq = el("span", "sq");
     if (!v) {
       sq.classList.add("na");
-      sq.title = key === "svwap" && (tf === "1d" || tf === "1w") ? "S-VWAP: intraday only (each daily or weekly bar is a session of its own)" : "not enough history";
+      sq.title = (key === "svwap" || key === "rvol") && (tf === "1d" || tf === "1w") ? `${labelOf(key)}: intraday only (each daily or weekly bar is a session of its own)` : "not enough history";
       return sq;
     }
     const st = B.stateOf(v.s, 0);

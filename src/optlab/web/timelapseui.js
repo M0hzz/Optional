@@ -190,7 +190,7 @@ export function createTimelapse(app) {
         continue;
       }
       if (!c.runs[k]?.length) {                                // e.g. the session VWAP on daily bars
-        const why = k === "svwap" && !TF_MIN[c.tf] ? "intraday only: each daily or weekly bar is a session of its own" : "no readings on this timeframe yet";
+        const why = (k === "svwap" || k === "rvol") && !TF_MIN[c.tf] ? "intraday only: each daily or weekly bar is a session of its own" : "no readings on this timeframe yet";
         grid.append(el("span", "tl-key", TF_NAME[c.tf]), el("div", "tl-strip tl-missing", why), el("span", "tl-now", "—"));
         continue;
       }

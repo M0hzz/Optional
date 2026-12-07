@@ -36,6 +36,7 @@ export class PriceChart {
   // m: {bars, histLen, futureBars, closes, ind, overlays, osc, levels, strike, breakeven, band, story, roll,
   //     simBars, simVol, lever, markers, defaultBars, svwap}
   //   svwap: the regular-session VWAP and bands ({vwap, u1, l1, u2, l2, start} per bar, from board.js), or null
+  //   rvol: time-of-day cumulative RVOL per bar (board.js), for the lower pane when osc is "rvol"
   setModel(m, view) {
     const prevLast = this.m ? this.lastSlot() : null;
     this.m = m;
@@ -320,7 +321,23 @@ export class PriceChart {
 
     // oscillator
     const ind = m.ind;
-    if (ind) {
+    if (m.osc === "rvol") {
+      // time-of-day cumulative RVOL: a histogram coloured like the script, with its 0.8 / 1 / 1.5 / 2 lines
+      const rv = m.rvol || [], s0 = Math.max(Math.floor(a) - 1, 0), s1 = Math.min(Math.ceil(b) + 1, rv.length - 1);
+      let top = 2.5;
+      for (let i = s0; i <= s1; i++) if (rv[i] != null) top = Math.max(top, rv[i] * 1.1);
+      const OY = (v) => O.bot - (O.bot - O.top) * (v / top);
+      for (const [v, c, dash] of [[0.8, "rgba(255,77,109,0.7)", [2, 3]], [1, C.axis, []], [1.5, "rgba(38,208,124,0.7)", [5, 4]], [2, "rgba(190,120,255,0.8)", [5, 4]]]) {
+        g.strokeStyle = c; g.setLineDash(dash); g.beginPath(); g.moveTo(x0, OY(v)); g.lineTo(x1, OY(v)); g.stroke(); g.setLineDash([]);
+      }
+      for (let i = s0; i <= s1; i++) {
+        const v = rv[i];
+        if (v == null) continue;
+        g.fillStyle = v >= 2 ? "rgba(190,120,255,0.85)" : v >= 1.5 ? "rgba(38,208,124,0.8)" : v < 0.8 ? "rgba(255,77,109,0.75)" : "rgba(61,139,255,0.75)";
+        g.fillRect(X(this._slot(i)) - bw / 2, OY(v), bw, OY(0) - OY(v));
+      }
+      this.OY = OY; this.OTOP = top;
+    } else if (ind) {
       const s0 = Math.max(Math.floor(a) - 1, 0), s1 = Math.min(Math.ceil(b) + 1, m.closes.length - 1);
       if (m.osc === "rsi") {
         const OY = (v) => O.bot - (O.bot - O.top) * (v / 100);
@@ -353,8 +370,9 @@ export class PriceChart {
     // pane labels, right axis
     g.fillStyle = C.axis;
     for (const t of ticks) g.fillText(fmt(t), x1 + 6, Y(t) + 4);
-    g.fillText(m.osc === "rsi" ? "RSI 14" : "MACD 12/26/9", x0 + 4, O.top + 12);
+    g.fillText(m.osc === "rsi" ? "RSI 14" : m.osc === "rvol" ? (m.rvol ? "TIME-OF-DAY CUMULATIVE RVOL" : "RVOL: intraday timeframes only") : "MACD 12/26/9", x0 + 4, O.top + 12);
     if (m.osc === "rsi" && this.OY) { g.fillText("70", x1 + 6, this.OY(70) + 4); g.fillText("30", x1 + 6, this.OY(30) + 4); }
+    if (m.osc === "rvol" && m.rvol && this.OY) for (const v of [1, 2]) g.fillText(`${v}×`, x1 + 6, this.OY(v) + 4);
     if (m.showVolume) g.fillText("VOLUME" + (m.avgVolume ? " · dashed: 20-bar average" : ""), x0 + 4, V.top + 12);
     // level tags on the axis
     for (const lv of m.levels) {
@@ -461,6 +479,7 @@ export class PriceChart {
       if (m.overlays.ema) { add("EMA 9", ind.ema9[s]); add("EMA 21", ind.ema21[s]); }
       if (m.overlays.sma50) add("SMA 50", ind.sma50[s]);
       if (m.overlays.sma200) add("SMA 200", ind.sma200[s]);
+      if (m.rvol?.[s] != null) add("RVOL", m.rvol[s]);
       if (m.svwap?.vwap[s] != null) { add("S-VWAP", m.svwap.vwap[s]); add("+1σ / −1σ", m.svwap.u1[s]); rows.push(["", m.svwap.l1[s].toFixed(2)]); }
       add("RSI", ind.rsi[s], 0);
       add("MACD H", ind.macd.hist[s], 3);
