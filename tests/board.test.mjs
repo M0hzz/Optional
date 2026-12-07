@@ -158,38 +158,3 @@ test("fixed-range volume profile: POC, value area grown towards the busier side,
   assert.equal(at(100.1).mark, "POC");
   assert.match(at(103).text, /above the value area .*POC 100\.00/);
 });
-
-test("the tab's TREND cards come from the board: a steady climb is an uptrend", () => {
-  const pad = (n) => String(n).padStart(2, "0"), up = [];
-  for (let d = 1; d <= 3; d++) for (let k = 0; k < 60; k++) {
-    const m = 570 + 5 * k, c = 100 + (d - 1) * 6 + k * 0.1 + (k % 3 === 0 ? -0.05 : 0.05);
-    up.push({ d: `2026-12-0${d}T${pad(Math.floor(m / 60))}:${pad(m % 60)}`, o: c - 0.05, h: c + 0.1, l: c - 0.1, c, v: 1000 });
-  }
-  const r = B.readBoard(up);
-  assert.equal(r.verdict.value, "UPTREND", JSON.stringify(r.verdict));
-  assert.equal(r.vwap.tone, "up"); assert.equal(r.ema9.value, "ABOVE");
-  assert.equal(r.short.tone, r.ema9.tone, "the short term is EMA 9");
-  assert.match(r.verdict.text, /of 5/);
-  assert.equal(B.readBoard(up.slice(0, 20)), null, "not before 30 bars");
-  const down = up.map((b, i, a) => ({ ...a[a.length - 1 - i], d: b.d }));
-  assert.equal(B.readBoard(down).verdict.value, "DOWNTREND");
-  // daily bars: no S-VWAP, still a verdict from the other four
-  const daily = up.slice(0, 120).map((b, i) => ({ ...b, d: `2026-${pad(1 + Math.floor(i / 28))}-${pad(1 + (i % 28))}` }));
-  const rd = B.readBoard(daily);
-  assert.equal(rd.svwap, undefined); assert.match(rd.verdict.text, /of 4/);
-});
-
-test("simulated closes become bars at the next bar times; events fire on the board's indicators", () => {
-  const ext = B.extendBars([{ d: "2026-12-04T15:55", o: 1, h: 1, l: 1, c: 10, v: 100 }], [11, 9], "5m", 2);
-  assert.deepEqual(ext.map((b) => b.d), ["2026-12-04T15:55", "2026-12-07T09:30", "2026-12-07T09:35"], "Friday's close, then Monday's open");
-  assert.deepEqual([ext[1].o, ext[1].h, ext[1].l, ext[1].v, ext[2].l], [10, 11, 10, 200, 9]);
-  assert.deepEqual(B.extendBars([{ d: "2026-12-04", o: 1, h: 1, l: 1, c: 1, v: 1 }], [2], "1w").map((b) => b.d), ["2026-12-04", "2026-12-11"]);
-  const pad = (n) => String(n).padStart(2, "0"), bars = [];
-  for (let k = 0; k < 60; k++) { const m = 570 + 5 * k; bars.push({ d: `2026-12-01T${pad(Math.floor(m / 60))}:${pad(m % 60)}`, o: 100, h: 100.2, l: 99.8, c: 100 + (k % 2) * 0.01, v: 1000 }); }
-  bars[59].c = 99.85;                                  // the last real bar closes under both lines
-  const all = B.extendBars(bars, [101, 102], "5m");
-  const ev = B.boardEvents(all, 60, { resistance: 101.5 });
-  const labels = ev.map((e) => e.label);
-  assert.ok(labels.includes("CROSSES ABOVE VWAP") && labels.includes("CROSSES ABOVE EMA 9") && labels.includes("BREAKS RESISTANCE"), labels.join(", "));
-  assert.ok(ev.every((e) => e.i >= 60));
-});

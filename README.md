@@ -5,12 +5,7 @@ Pick a call or put straight from the live option chain, then pull levers and pla
 1. **Type a ticker** and press LOAD. The chain comes from Tastytrade, live, once you've set up a login (below); otherwise from CBOE, 15 minutes delayed.
 2. **Pick an expiration, calls or puts, and a strike.** Each row shows what one contract costs, how much it moves per $1 in the stock, and how much traded today. Set a budget to dim what you can't afford.
 3. **Pull the levers:** stock price, days from now, volatility and volume. The P&L updates as you drag.
-4. **Read the chart:** candles with volume and RSI or MACD underneath. Scroll or pinch to zoom, drag to pan, hover for a day's values. Pick a RANGE (1M to 5Y): it sets how far back the chart shows and how far back support and resistance are found. Toggle VWAP + ZONES (the 20-bar VWAP with its supply and demand zones), S-VWAP, FRVP, EMA 9/21, SMA 50/200 and Bollinger lines.
-   The TREND cards beside it read the signal board's indicators on the tab's timeframe (VWAP, S-VWAP, EMA 9, FRVP,
-   S&D ZONE, BIAS, RVOL): 3 or more of VWAP, S-VWAP, EMA 9, FRVP and BIAS green, and more green than red, is an
-   UPTREND; the same in red a DOWNTREND; otherwise MIXED. The same cards read the simulated bars as a scenario plays,
-   and the events under the chart are those indicators firing (VWAP, EMA 9 and S-VWAP crosses, ±2σ stretches, breaks out
-   of the value area, new zones).
+4. **Read the chart:** candles with volume and RSI or MACD underneath. Scroll or pinch to zoom, drag to pan, hover for a day's values. Pick a RANGE (1M to 5Y): it sets how far back the chart shows and how far back support and resistance are found. Toggle EMA 9/21, SMA 50/200 and Bollinger lines.
 5. **Hit a what-if:** resistance breaks, rejected at resistance, support breaks, bounce off support, volume spike up or down, chop, IV crush. Press PLAY to watch one roll of it, or REROLL for another. The band shows where 8 of 10 rolls land, and the odds show how 300 rolls of that scenario end.
 
 **Timeframes:** each tab's chart can run on 1-minute, 5-minute, 15-minute, 1-hour, daily or weekly candles. Indicators, the trend read and the support and resistance levels follow the timeframe, and on an intraday one a scenario plays out over hours. The home page has the same choice, so every watched symbol, chain and position can show its weekly or intraday trend.
@@ -117,7 +112,7 @@ while red.
 **1-minute bars** are a timeframe everywhere the others are (tab charts, the home monitor, the signal board, the
 timelapse), covering the last 5 trading days.
 
-**Home page:** the HOME tab shows every position at once (live P&L, and the simulated P&L from whatever you set on its tab), a market monitor for symbols you watch whether or not you hold them (trend health from the board's indicators, nearest support and resistance), and chains: an anchor symbol with the symbols you link to it, compared by how tightly they move together, who is leading, and where they diverge. On every tab, a dock pinned to the bottom shows the watched symbols; ones linked to the tab's ticker come first.
+**Home page:** the HOME tab shows every position at once (live P&L, and the simulated P&L from whatever you set on its tab), a market monitor for symbols you watch whether or not you hold them (trend health, RSI, nearest support and resistance), and chains: an anchor symbol with the symbols you link to it, compared by how tightly they move together, who is leading, and where they diverge. On every tab, a dock pinned to the bottom shows the watched symbols; ones linked to the tab's ticker come first.
 
 Your pick is remembered in the browser, and its live P&L refreshes every 15 seconds. Nothing places a trade.
 

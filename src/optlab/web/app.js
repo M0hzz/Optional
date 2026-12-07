@@ -7,7 +7,7 @@ import { createSignals } from "./signals.js";
 import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
 import * as DC from "./decide.js";
-import { sessionVWAP, todRVOL, volumeProfile, computeBoard, readBoard, withPrice, extendBars, boardEvents } from "./board.js";
+import { sessionVWAP, todRVOL, volumeProfile } from "./board.js";
 import * as SC from "./scan.js";
 import * as V from "./vol.js";
 
@@ -16,7 +16,7 @@ const POLL_MS = 15000;
 const SAVE_KEY = "optlab-sim-tabs-v1";
 const OLD_KEY = "optlab-sim-pick";
 const MAX_TABS = 8;
-const ON_BY_DEFAULT = new Set(["vwap", "svwap", "frvp"]);    // chart lines added after tabs were saved: on unless turned off
+const ON_BY_DEFAULT = new Set(["svwap", "frvp"]);    // chart lines added after tabs were saved: on unless turned off
 const KEEP = ["id", "sym", "side", "budget", "pick", "exp", "horizon", "seed", "scenario", "lever", "levelR", "levelS", "overlays", "osc",
               "range", "autoR", "autoS", "tf", "hbars", "scan"];
 
@@ -187,6 +187,7 @@ function positions() {
     const c = t.contract, p = t.pick, L = t.lever, row = t.row;
     const simPrice = L.touched && L.price != null ? L.price : t.spot;
     const mark = t.estMark ?? (row ? row.mid ?? row.ask : p.entry);
+    const closes = histCloses(t);
     const sc = S.SCENARIOS.find((x) => x.id === t.scenario);
     const moved = L.touched && (L.day > 0 || L.iv !== 0 || Math.abs(simPrice - t.spot) > 1e-9);
     return {
@@ -196,7 +197,7 @@ function positions() {
       simPnl: S.pnlAt(c, simPrice, L.day, 1 + L.iv / 100),
       simNote: !moved ? "levers at now" : `${sc ? sc.name.toLowerCase() + " · " : ""}${money(simPrice)} at ${ahead(L.day, t)}`,
       spot: t.spot, changePct: t.summary?.change_pct ?? null, strike: c.strike, breakeven: S.breakeven(c),
-      read: readBoard(barsNow(t)), lv: t.lv,
+      read: closes.length >= 30 ? I.readout(closes, undefined, t.tf) : null, lv: t.lv,
       decision: t.decision, netNow: t.netNow, earn: t.earn,
     };
   });
@@ -673,7 +674,7 @@ function renderTab() {
   for (const b of $("osc-pick").children) b.setAttribute("aria-pressed", b.dataset.o === st.osc);
   if (st.summary) renderExps();
   renderLadder();
-  renderSignals("sig-pick", barsNow(st), "NOW", st.levels.rel_volume);
+  renderSignals("sig-pick", histCloses(st), "NOW", st.levels.rel_volume);
   onQuote();
 }
 
@@ -758,7 +759,7 @@ function renderLadder() {
 // What every row on the ladder is judged against: the trend on this tab's timeframe, the nearest levels, earnings,
 // the time, and the cool-down after a CUT.
 function goContext(d, px, isCall) {
-  const rd = readBoard(barsNow(st));
+  const closes = histCloses(st), rd = closes.length >= 30 ? I.readout(closes, undefined, st.tf) : null;
   const clock = DC.marketClock(), R = { ...DC.DEFAULT_RULES, ...rules };
   const lastCut = record.find((x) => x.word === "CUT");
   const cooldownLeft = lastCut ? COOLDOWN_MIN - (Date.now() - lastCut.at) / 60000 : 0;
@@ -935,19 +936,6 @@ function rebuildScenario() {
 }
 
 // ---------------------------------------------------------------- indicators on real history + the simulated future
-// The chart's VWAP line and zones, worked out once per download of bars (not on every frame of a scenario).
-let zoneMemo = { src: null, spot: null, v: null };
-function vwapZonesOf(bars) {
-  if (zoneMemo.src !== st.bars || zoneMemo.spot !== st.spot) {
-    const cb = computeBoard(bars);
-    zoneMemo = { src: st.bars, spot: st.spot, v: { vwap: cb.vwap, zones: cb.created } };
-  }
-  return zoneMemo.v;
-}
-
-// The real bars with the live price in the last one.
-const barsNow = (t) => withPrice(t.bars || [], t.spot);
-
 function histCloses(t) {
   const c = t.bars.map((b) => b.c);
   if (c.length && t.spot) c[c.length - 1] = t.spot;     // today's bar is still forming: use the live price
@@ -971,20 +959,18 @@ function closesAtLever() {
   return { closes: hist.concat(fut), histLen: hist.length, simulated: fut.length > 0 };
 }
 
-// The TREND cards: the signal board's indicators at the last bar (board.js readBoard), real or simulated.
-function renderSignals(id, bars, when, relVol) {
+function renderSignals(id, closes, when, relVol) {
   const box = $(id);
-  const r = readBoard(bars);
-  if (!r) { box.replaceChildren(); return; }
+  if (closes.length < 30) { box.replaceChildren(); return; }
+  const r = I.readout(closes, undefined, st.tf);
   const cards = [
     ["verdict", "TREND", r.verdict],
-    ["vwap", "VWAP", r.vwap],
-    ["svwap", "S-VWAP", r.svwap],
-    ["ema9", "EMA 9", r.ema9],
-    ["frvp", "FRVP", r.frvp],
-    ["zone", "S&D ZONE", r.zone],
-    ["bias", "BIAS", r.bias],
-    ["rvol", "RVOL", r.rvol],
+    ["short", "SHORT · EMA 9/21", r.short],
+    ["medium", "MEDIUM · SMA 50", r.medium],
+    ["long", "LONG · SMA 200", r.long],
+    ["momentum", "MOMENTUM · MACD", r.momentum],
+    ["rsi", "RSI 14", r.rsi],
+    ["bands", "BOLLINGER", r.bands],
   ];
   if (relVol != null) cards.push(["vol", "VOLUME", { tone: relVol >= 1.5 ? "hot" : relVol <= 0.6 ? "cold" : "flat", value: `${relVol.toFixed(1)}×`, text: relVol >= 1.5 ? "heavy: moves carry further" : relVol <= 0.6 ? "light: moves fade" : "normal" }]);
   box.replaceChildren(...cards.filter(([, , v]) => v).map(([key, label, v]) => {
@@ -1032,7 +1018,7 @@ function paint() {
   }
   const at = closesAtLever();
   const simVol = st.scenario ? S.volumeAt(L.volume, L.day) : null;
-  renderSignals("sig-sim", extendBars(barsNow(st), at.closes.slice(at.histLen), st.tf, L.volume), `SIGNALS · ${LV.TF_LABEL[st.tf] || "DAILY"} · ${at.simulated ? "SIMULATED " + ahead(L.day) : "NOW"}`,
+  renderSignals("sig-sim", at.closes, `SIGNALS · ${LV.TF_LABEL[st.tf] || "DAILY"} · ${at.simulated ? "SIMULATED " + ahead(L.day) : "NOW"}`,
                 simVol ?? st.levels.rel_volume);
   const view = chartSeries();
   renderEvents(view);
@@ -1046,7 +1032,7 @@ function chartSeries() {
   const hist = histCloses(st), path = st.roll || st.story;
   const fut = path ? barCloses(path, st.roll ? st.roll.upto : path.price.length - 1) : [];
   const all = hist.concat(fut);
-  const ev = path && hist.length > 30 ? boardEvents(extendBars(barsNow(st), fut, st.tf, st.lever.volume), hist.length, ctx()) : [];
+  const ev = path && hist.length > 30 ? I.events(all, hist.length, ctx()) : [];
   return { hist, fut, all, ind: all.length >= 30 ? I.compute(all) : null, ev, from: Math.max(0, hist.length - 30) };
 }
 
@@ -1186,7 +1172,6 @@ function drawChart(view) {
     simBars: roll ? simCandles(roll, roll.upto).map((c) => ({ ...c, s: hiIdx + c.d })) : [],
     simVol, lever: st.contract ? { s: hiIdx + L.day * u.spd / u.spb, p: L.price } : null, markers: view.ev,
     svwap: u.intraday && st.overlays.svwap !== false ? sessionVWAP(bars) : null,
-    vwapZones: st.overlays.vwap !== false ? vwapZonesOf(bars) : null,
     rvol: u.intraday && st.osc === "rvol" ? todRVOL(bars).rvol : null,
     frvp: st.overlays.frvp !== false ? volumeProfile(bars) : null,
     defaultBars: LV.rangeBars(st.tf, st.range),
@@ -1504,7 +1489,7 @@ home = createHome({
   clearRecord: () => { record = []; writeJSON(RECORD_KEY, record); },
   currentSymbol: () => (view === "tab" ? st.sym : null),
   currentSide: () => ({ bars: st.bars, changePct: st.summary?.change_pct ?? null,
-                        verdict: readBoard(barsNow(st))?.verdict.value }),
+                        verdict: st.bars.length >= 30 ? I.readout(histCloses(st)).verdict.value : undefined }),
 });
 signals = createSignals({
   $, api, tone, openSymbol, showSignals, onSignals: () => view === "signals", volRead,
