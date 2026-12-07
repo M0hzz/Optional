@@ -5,7 +5,8 @@ Pick a call or put straight from the live option chain, then pull levers and pla
 1. **Type a ticker** and press LOAD. The chain comes from Tastytrade, live, once you've set up a login (below); otherwise from CBOE, 15 minutes delayed.
 2. **Pick an expiration, calls or puts, and a strike.** Each row shows what one contract costs, how much it moves per $1 in the stock, and how much traded today. Set a budget to dim what you can't afford.
 3. **Pull the levers:** stock price, days from now, volatility and volume. The P&L updates as you drag.
-4. **Read the chart:** candles with volume and the time-of-day RVOL underneath (the RVOL button turns that pane off and on). Scroll or pinch to zoom, drag to pan, hover for a day's values. Pick a RANGE (1M to 5Y): it sets how far back the chart shows and how far back support and resistance are found. Toggle S-VWAP, FRVP, EMA 9/21 and SMA 50/200 lines.
+4. **Read the chart:** candles with volume and the time-of-day RVOL underneath (the RVOL button turns that pane off and on). Scroll or pinch to zoom, drag to pan, hover for a day's values. Pick a RANGE (1M to 5Y): it sets how far back the chart shows and how far back support and resistance are found. Toggle VWAP + S&D ZONES (the 20-bar VWAP in teal, supply zones in red and demand zones in green: solid while they stand,
+   dashed once broken), S-VWAP, FRVP, EMA 9/21 and SMA 50/200 lines.
    The TREND cards beside it read the signal board's indicators on the tab's timeframe (VWAP, S-VWAP, EMA 9, FRVP,
    S&D ZONE, BIAS, RVOL): 3 or more of VWAP, S-VWAP, EMA 9, FRVP and BIAS green, and more green than red, is an
    UPTREND; the same in red a DOWNTREND; otherwise MIXED. The same cards read the simulated bars as a scenario plays,

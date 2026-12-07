@@ -7,7 +7,7 @@ import { createSignals } from "./signals.js";
 import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
 import * as DC from "./decide.js";
-import { sessionVWAP, todRVOL, volumeProfile, readBoard, withPrice, extendBars, boardEvents } from "./board.js";
+import { sessionVWAP, todRVOL, volumeProfile, computeBoard, readBoard, withPrice, extendBars, boardEvents } from "./board.js";
 import * as SC from "./scan.js";
 import * as V from "./vol.js";
 
@@ -16,7 +16,7 @@ const POLL_MS = 15000;
 const SAVE_KEY = "optlab-sim-tabs-v1";
 const OLD_KEY = "optlab-sim-pick";
 const MAX_TABS = 8;
-const ON_BY_DEFAULT = new Set(["svwap", "frvp"]);    // chart lines added after tabs were saved: on unless turned off
+const ON_BY_DEFAULT = new Set(["vwap", "svwap", "frvp"]);    // chart lines added after tabs were saved: on unless turned off
 const KEEP = ["id", "sym", "side", "budget", "pick", "exp", "horizon", "seed", "scenario", "lever", "levelR", "levelS", "overlays", "osc",
               "range", "autoR", "autoS", "tf", "hbars", "scan"];
 
@@ -935,6 +935,17 @@ function rebuildScenario() {
 }
 
 // ---------------------------------------------------------------- indicators on real history + the simulated future
+// The chart's VWAP line and S&D zones, worked out once per download of bars and live price (not on every frame of a
+// scenario).
+let zoneMemo = { src: null, spot: null, v: null };
+function vwapZonesOf(bars) {
+  if (zoneMemo.src !== st.bars || zoneMemo.spot !== st.spot) {
+    const cb = computeBoard(bars);
+    zoneMemo = { src: st.bars, spot: st.spot, v: { vwap: cb.vwap, zones: cb.created } };
+  }
+  return zoneMemo.v;
+}
+
 // The real bars with the live price in the last one.
 const barsNow = (t) => withPrice(t.bars || [], t.spot);
 
@@ -1176,6 +1187,7 @@ function drawChart(view) {
     simBars: roll ? simCandles(roll, roll.upto).map((c) => ({ ...c, s: hiIdx + c.d })) : [],
     simVol, lever: st.contract ? { s: hiIdx + L.day * u.spd / u.spb, p: L.price } : null, markers: view.ev,
     svwap: u.intraday && st.overlays.svwap !== false ? sessionVWAP(bars) : null,
+    vwapZones: st.overlays.vwap !== false ? vwapZonesOf(bars) : null,
     rvol: u.intraday && st.osc !== "none" ? todRVOL(bars).rvol : null,
     frvp: st.overlays.frvp !== false ? volumeProfile(bars) : null,
     defaultBars: LV.rangeBars(st.tf, st.range),
