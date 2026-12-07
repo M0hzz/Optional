@@ -10,16 +10,21 @@
 //               below a demand zone's bottom, breaks it for good. A bar "in" a zone overlaps an unbroken one.
 //     bias      BULL when more demand zones than supply zones are unbroken, BEAR the other way (the script's HUD).
 //   "Exponential moving average" (length 9): EMA 9 of the close.
+//   "Regular-Session VWAP + Bands": a VWAP that starts again at each 09:30 open and runs through the session (HLC3 x
+//     volume over volume, all since the open), with bands at 1 and 2 volume-weighted standard deviations. Intraday
+//     bars only: on daily and weekly bars each bar is its own session, so there's nothing to average.
 //
 // Squares (s from -1 to 1; the board turns green at +0.2 and red at -0.2, see stateOf):
 //   VWAP      close above VWAP is green, below red (the script colours bars the same way), deeper the further away
+//   S-VWAP    close above the session VWAP green, below red, full colour at the 1-sigma band; marked +1σ / +2σ (or
+//             -1σ / -2σ) beyond the bands
 //   S&D ZONE  inside an unbroken demand zone green, inside a supply zone red, neither (or both) white
 //   BIAS      unbroken demand zones minus supply zones, a third of the scale per zone
 //   EMA 9     close above EMA 9 green, below red, deeper the further away
 //   VOL       the bar's volume against normal for it, signed by its direction (vol.js / timelapse.js)
 import { ema, sma } from "./ind.js";
 
-export const BOARD = [["vwap", "VWAP"], ["zone", "S&D ZONE"], ["bias", "BIAS"], ["ema9", "EMA 9"], ["vol", "VOL"]];
+export const BOARD = [["vwap", "VWAP"], ["svwap", "S-VWAP"], ["zone", "S&D ZONE"], ["bias", "BIAS"], ["ema9", "EMA 9"], ["vol", "VOL"]];
 export const SETTINGS = { vwapLength: 20, zoneWidth: 0.5, maxZones: 5 };
 
 // The colour a score shows (1 green, -1 red, 0 white), with a dead band so a reading at the edge doesn't flicker.
@@ -37,6 +42,30 @@ function rma(x, n) {
     if (prev == null) { if (i >= n - 1) { prev = x.slice(i - n + 1, i + 1).reduce((a, b) => a + b, 0) / n; out[i] = prev; } continue; }
     prev = (prev * (n - 1) + x[i]) / n;
     out[i] = prev;
+  }
+  return out;
+}
+
+// The regular-session VWAP and its bands, bar by bar: {vwap, dev, u1, l1, u2, l2, start} (null outside the session and
+// on daily or weekly bars; start[i] is true on a session's first bar). Bars are "YYYY-MM-DDTHH:MM", New York time.
+export function sessionVWAP(bars, m1 = 1, m2 = 2) {
+  const n = bars.length, out = { vwap: [], dev: [], u1: [], l1: [], u2: [], l2: [], start: [] };
+  const push = (v, d, st) => {
+    out.vwap.push(v); out.dev.push(d); out.start.push(st);
+    out.u1.push(v == null ? null : v + d * m1); out.l1.push(v == null ? null : v - d * m1);
+    out.u2.push(v == null ? null : v + d * m2); out.l2.push(v == null ? null : v - d * m2);
+  };
+  if (!n || bars[0].d.length <= 10) { for (let i = 0; i < n; i++) push(null, null, false); return out; }
+  let day = null, pv = 0, v = 0, p2v = 0;
+  for (const b of bars) {
+    const minute = +b.d.slice(11, 13) * 60 + +b.d.slice(14, 16);
+    if (minute < 570 || minute >= 960) { push(null, null, false); continue; }
+    const src = (b.h + b.l + b.c) / 3, vol = b.v || 0, first = b.d.slice(0, 10) !== day;
+    if (first) { day = b.d.slice(0, 10); pv = 0; v = 0; p2v = 0; }
+    pv += src * vol; v += vol; p2v += src * src * vol;
+    if (!(v > 0)) { push(null, null, first); continue; }
+    const vw = pv / v;
+    push(vw, Math.sqrt(Math.max(p2v / v - vw * vw, 0)), first);
   }
   return out;
 }
@@ -86,7 +115,7 @@ export function computeBoard(bars, opt = SETTINGS) {
     inZone[i] = inD && !inS ? 1 : inS && !inD ? -1 : 0;
     zoneAt[i] = inS || inD ? { supply: inS ? { ...inS } : null, demand: inD ? { ...inD } : null } : null;
   }
-  return { vwap, ema9, atr, inZone, activeS, activeD, zoneAt, created, supply, demand };
+  return { vwap, ema9, atr, inZone, activeS, activeD, zoneAt, created, supply, demand, session: sessionVWAP(bars) };
 }
 
 // The squares at bar i (what the board showed when that bar closed).
@@ -101,6 +130,17 @@ export function boardAt(bars, cb, i) {
   const off = (a, b) => `${a >= b ? "+" : "−"}${Math.abs(100 * (a / b - 1)).toFixed(2)}%`;
   const v = cb.vwap[i];
   if (v != null) out.vwap = { s: clamp((c - v) / (2 * unit)), text: `price ${off(c, v)} vs VWAP ${v.toFixed(2)}` };
+  const sv = cb.session?.vwap[i];
+  if (sv != null) {
+    const dev = cb.session.dev[i], z = dev > 0 ? (c - sv) / dev : 0;
+    const f = (x) => x.toFixed(2);
+    out.svwap = {
+      s: dev > 0 ? clamp(z) : 0,
+      mark: z >= 2 ? "+2σ" : z >= 1 ? "+1σ" : z <= -2 ? "−2σ" : z <= -1 ? "−1σ" : "",
+      text: dev > 0 ? `price ${z >= 0 ? "+" : "−"}${Math.abs(z).toFixed(2)}σ from session VWAP ${f(sv)} (±1σ ${f(cb.session.l1[i])}–${f(cb.session.u1[i])}, ±2σ ${f(cb.session.l2[i])}–${f(cb.session.u2[i])})`
+        : `session VWAP ${f(sv)}: the session's first bar, no bands yet`,
+    };
+  }
   const e = cb.ema9[i];
   if (e != null) out.ema9 = { s: clamp((c - e) / (1.5 * unit)), text: `price ${off(c, e)} vs EMA 9 ${e.toFixed(2)}` };
   if (i > SETTINGS.vwapLength * 2) {

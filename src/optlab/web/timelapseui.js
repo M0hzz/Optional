@@ -189,6 +189,11 @@ export function createTimelapse(app) {
         grid.append(el("span", "tl-key", TF_NAME[c.tf]), el("div", "tl-strip tl-missing", c.missing), el("span", "tl-now", "—"));
         continue;
       }
+      if (!c.runs[k]?.length) {                                // e.g. the session VWAP on daily bars
+        const why = k === "svwap" && !TF_MIN[c.tf] ? "intraday only: each daily or weekly bar is a session of its own" : "no readings on this timeframe yet";
+        grid.append(el("span", "tl-key", TF_NAME[c.tf]), el("div", "tl-strip tl-missing", why), el("span", "tl-now", "—"));
+        continue;
+      }
       indicatorRow(grid, k, label, c.runs[k], c.place, c.tf, c.stats, c.endWords, TF_NAME[c.tf], c.range);
     }
     if (days) {

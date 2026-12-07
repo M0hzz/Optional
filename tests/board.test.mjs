@@ -66,5 +66,34 @@ test("the board's dead band", () => {
   assert.equal(B.stateOf(0.25), 1);
   assert.equal(B.stateOf(0.15, 1), 1);
   assert.equal(B.stateOf(0.15, 0), 0);
-  assert.deepEqual(B.BOARD.map(([k]) => k), ["vwap", "zone", "bias", "ema9", "vol"]);
+  assert.deepEqual(B.BOARD.map(([k]) => k), ["vwap", "svwap", "zone", "bias", "ema9", "vol"]);
+});
+
+test("the session VWAP starts again at each open and grows bands from the session's spread", () => {
+  const pad = (n) => String(n).padStart(2, "0");
+  const bars = [];
+  for (const day of ["2026-12-01", "2026-12-02"]) {
+    for (let k = 0; k < 6; k++) {
+      const m = 570 + 5 * k, c = day === "2026-12-01" ? 100 + k : 200 - k;
+      bars.push({ d: `${day}T${pad(Math.floor(m / 60))}:${pad(m % 60)}`, o: c, h: c + 0.5, l: c - 0.5, c, v: 1000 * (k + 1) });
+    }
+  }
+  const sv = B.sessionVWAP(bars);
+  assert.equal(sv.vwap[0], 100, "first bar: its own typical price");
+  assert.equal(sv.dev[0], 0);
+  assert.equal(sv.start[0], true);
+  // by hand: sum(src x vol) / sum(vol) over the first day's bars
+  const want = [0, 1, 2, 3, 4, 5].reduce((a, k) => a + (100 + k) * 1000 * (k + 1), 0) / [1, 2, 3, 4, 5, 6].reduce((a, k) => a + 1000 * k, 0);
+  assert.ok(Math.abs(sv.vwap[5] - want) < 1e-9);
+  assert.ok(sv.dev[5] > 0 && Math.abs(sv.u1[5] - (sv.vwap[5] + sv.dev[5])) < 1e-9 && Math.abs(sv.l2[5] - (sv.vwap[5] - 2 * sv.dev[5])) < 1e-9);
+  assert.equal(sv.vwap[6], 200, "the next day starts again");
+  assert.equal(sv.start[6], true);
+  assert.equal(B.sessionVWAP([{ d: "2026-12-01", o: 1, h: 1, l: 1, c: 1, v: 1 }]).vwap[0], null, "daily bars: none");
+  // the square: day 1 climbs, so the last bar is well above its session VWAP; day 2 falls
+  const cb = B.computeBoard([...Array.from({ length: 30 }, (_, k) => ({ d: `2026-11-30T${pad(Math.floor((570 + 5 * k) / 60))}:${pad((570 + 5 * k) % 60)}`, o: 100, h: 100.5, l: 99.5, c: 100, v: 1000 })), ...bars]);
+  const up = B.boardAt([...Array(30), ...bars].map((x, i) => x || { d: "", o: 100, h: 100, l: 100, c: 100, v: 1 }), cb, 35);
+  assert.ok(up.svwap.s > 0.2 && /\+1σ|\+2σ/.test(up.svwap.mark), JSON.stringify(up.svwap));
+  const down = B.boardAt([...Array(30), ...bars].map((x) => x || { d: "", o: 100, h: 100, l: 100, c: 100, v: 1 }), cb, 41);
+  assert.ok(down.svwap.s < -0.2);
+  assert.match(down.svwap.text, /σ from session VWAP/);
 });

@@ -7,6 +7,7 @@ import { createSignals } from "./signals.js";
 import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
 import * as DC from "./decide.js";
+import { sessionVWAP } from "./board.js";
 import * as SC from "./scan.js";
 import * as V from "./vol.js";
 
@@ -665,7 +666,7 @@ function renderTab() {
   $("lv-r").value = st.levelR;
   $("lv-s").value = st.levelS;
   $("l-vol").value = st.lever.volume;
-  for (const b of $("overlays").children) b.setAttribute("aria-pressed", !!st.overlays[b.dataset.o]);
+  for (const b of $("overlays").children) b.setAttribute("aria-pressed", b.dataset.o === "svwap" ? st.overlays.svwap !== false : !!st.overlays[b.dataset.o]);
   renderRanges();
   $("sig-pick-src").textContent = `TREND ON ${LV.TF_LABEL[st.tf] || "DAILY"} BARS`;
   if (chart) chart.view = st.view ? { ...st.view } : null;
@@ -1169,6 +1170,7 @@ function drawChart(view) {
     roll: roll ? toPts(roll, roll.upto) : null,
     simBars: roll ? simCandles(roll, roll.upto).map((c) => ({ ...c, s: hiIdx + c.d })) : [],
     simVol, lever: st.contract ? { s: hiIdx + L.day * u.spd / u.spb, p: L.price } : null, markers: view.ev,
+    svwap: u.intraday && st.overlays.svwap !== false ? sessionVWAP(bars) : null,
     defaultBars: LV.rangeBars(st.tf, st.range),
   }, st.view);
   if (!st.view) st.view = { ...chart.view };
@@ -1422,8 +1424,9 @@ function wire() {
   $("reset").addEventListener("click", () => resetLevers());
   for (const b of $("overlays").children) {
     b.addEventListener("click", () => {
-      st.overlays[b.dataset.o] = !st.overlays[b.dataset.o];
-      b.setAttribute("aria-pressed", st.overlays[b.dataset.o]);
+      const k = b.dataset.o, on = k === "svwap" ? st.overlays.svwap !== false : !!st.overlays[k];
+      st.overlays[k] = !on;
+      b.setAttribute("aria-pressed", !on);
       saveTabs();
       paint();
     });

@@ -148,9 +148,13 @@ export function createSignals(app) {
   }
 
   // ------------------------------------------------------------ squares
-  function square(v, key, changedNow) {
+  function square(v, key, changedNow, tf) {
     const sq = el("span", "sq");
-    if (!v) { sq.classList.add("na"); sq.title = "not enough history"; return sq; }
+    if (!v) {
+      sq.classList.add("na");
+      sq.title = key === "svwap" && (tf === "1d" || tf === "1w") ? "S-VWAP: intraday only (each daily or weekly bar is a session of its own)" : "not enough history";
+      return sq;
+    }
     const st = B.stateOf(v.s, 0);
     sq.classList.add(st > 0 ? "g" : st < 0 ? "r" : "w");
     sq.style.setProperty("--a", (st === 0 ? 0.62 + 0.28 * (1 - Math.min(1, Math.abs(v.s) / 0.2)) : 0.3 + 0.7 * Math.min(1, Math.abs(v.s))).toFixed(2));
@@ -193,7 +197,7 @@ export function createSignals(app) {
         const d = data.get(`${sym}|${tf}`);
         for (const [k] of B.BOARD) {
           const td = el("td");
-          td.append(d?.sc ? square(d.sc[k], k, justChanged.has(`${sym}|${tf}|${k}`)) : el("span", "sq na", d?.err ? "!" : "…"));
+          td.append(d?.sc ? square(d.sc[k], k, justChanged.has(`${sym}|${tf}|${k}`), tf) : el("span", "sq na", d?.err ? "!" : "…"));
           if (d?.err && !d.sc) td.title = d.err;
           tr.append(td);
         }

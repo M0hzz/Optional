@@ -14,6 +14,7 @@ const C = {
   up: "#26d07c", down: "#ff4d6d", upSim: "rgba(38, 208, 124, 0.55)", downSim: "rgba(255, 77, 109, 0.55)",
   res: "#ff8a3d", sup: "#3db8ff", strike: "#ffc531", be: "#eaf6ff",
   ema9: "#ffe066", ema21: "#ff7ae6", sma50: "#9db4ff", sma200: "#c9cfdf", bb: "#7f8fb8",
+  svwap: "#3d8bff", svwap1: "rgba(255, 166, 61, 0.85)", svwapUp2: "rgba(255, 77, 109, 0.7)", svwapLo2: "rgba(38, 208, 124, 0.7)",
   story: "#7dff5a", roll: "#ffffff", band: "rgba(125, 255, 90, 0.10)",
   vol: "rgba(111, 126, 168, 0.55)", volSim: "rgba(125, 255, 90, 0.35)",
 };
@@ -33,7 +34,8 @@ export class PriceChart {
   }
 
   // m: {bars, histLen, futureBars, closes, ind, overlays, osc, levels, strike, breakeven, band, story, roll,
-  //     simBars, simVol, lever, markers, defaultBars}
+  //     simBars, simVol, lever, markers, defaultBars, svwap}
+  //   svwap: the regular-session VWAP and bands ({vwap, u1, l1, u2, l2, start} per bar, from board.js), or null
   setModel(m, view) {
     const prevLast = this.m ? this.lastSlot() : null;
     this.m = m;
@@ -213,6 +215,27 @@ export class PriceChart {
       for (let i = m.band.length - 1; i >= 0; i--) g.lineTo(X(m.band[i].s), Y(m.band[i].lo));
       g.closePath(); g.fill();
     }
+    // session VWAP bands, filled like the script: blue inside 1 sigma, red / green between 1 and 2 (each session apart)
+    if (m.svwap) {
+      const sv = m.svwap, s0 = Math.max(Math.floor(a), 0), s1 = Math.min(Math.ceil(b), sv.vwap.length - 1);
+      const band = (top, bot, color) => {
+        g.fillStyle = color;
+        let i = s0;
+        while (i <= s1) {
+          while (i <= s1 && top[i] == null) i++;
+          const st = i;
+          while (i <= s1 && top[i] != null && (i === st || !sv.start[i])) i++;
+          if (i - st < 2) continue;
+          g.beginPath();
+          for (let k = st; k < i; k++) (k === st ? g.moveTo(X(this._slot(k)), Y(top[k])) : g.lineTo(X(this._slot(k)), Y(top[k])));
+          for (let k = i - 1; k >= st; k--) g.lineTo(X(this._slot(k)), Y(bot[k]));
+          g.closePath(); g.fill();
+        }
+      };
+      band(sv.u1, sv.l1, "rgba(61, 139, 255, 0.07)");
+      band(sv.u2, sv.u1, "rgba(255, 77, 109, 0.06)");
+      band(sv.l1, sv.l2, "rgba(38, 208, 124, 0.06)");
+    }
     // Bollinger fill under the lines
     if (m.overlays.bb && m.ind) {
       const { up, lo: bl } = m.ind.bb;
@@ -239,13 +262,14 @@ export class PriceChart {
     for (const sb of m.simBars) if (visible(sb.s)) candle(sb.s, sb.o, sb.h, sb.l, sb.c, true);
 
     // indicator lines
-    for (const [series, color, width] of overlays) {
+    for (const [series, color, width, , breaks] of overlays) {
       g.strokeStyle = color; g.lineWidth = width; g.beginPath();
       let on = false;
       const s0 = Math.max(Math.floor(a) - 1, 0), s1 = Math.min(Math.ceil(b) + 1, series.length - 1);
       for (let i = s0; i <= s1; i++) {
         const v = series[i];
         if (v == null) { on = false; continue; }
+        if (breaks?.[i]) on = false;                                   // a new session: don't join it to the last
         const px = X(this._slot(i)), py = Y(v);
         if (on) g.lineTo(px, py); else { g.moveTo(px, py); on = true; }
       }
@@ -371,11 +395,15 @@ export class PriceChart {
 
   _overlays() {
     const m = this.m, ind = m.ind, O = m.overlays, out = [];
-    if (!ind) return out;
-    if (O.ema) out.push([ind.ema9, C.ema9, 1.3, "EMA 9"], [ind.ema21, C.ema21, 1.3, "EMA 21"]);
-    if (O.sma50) out.push([ind.sma50, C.sma50, 1.6, "SMA 50"]);
-    if (O.sma200) out.push([ind.sma200, C.sma200, 1.6, "SMA 200"]);
-    if (O.bb) out.push([ind.bb.up, C.bb, 1, "BOLLINGER"], [ind.bb.lo, C.bb, 1, null]);
+    if (ind && O.ema) out.push([ind.ema9, C.ema9, 1.3, "EMA 9"], [ind.ema21, C.ema21, 1.3, "EMA 21"]);
+    if (ind && O.sma50) out.push([ind.sma50, C.sma50, 1.6, "SMA 50"]);
+    if (ind && O.sma200) out.push([ind.sma200, C.sma200, 1.6, "SMA 200"]);
+    if (ind && O.bb) out.push([ind.bb.up, C.bb, 1, "BOLLINGER"], [ind.bb.lo, C.bb, 1, null]);
+    const sv = m.svwap;
+    if (sv) {
+      out.push([sv.vwap, C.svwap, 2, "S-VWAP", sv.start], [sv.u1, C.svwap1, 1, "±1σ", sv.start], [sv.l1, C.svwap1, 1, null, sv.start],
+               [sv.u2, C.svwapUp2, 1, "±2σ", sv.start], [sv.l2, C.svwapLo2, 1, null, sv.start]);
+    }
     return out;
   }
 
@@ -433,6 +461,7 @@ export class PriceChart {
       if (m.overlays.ema) { add("EMA 9", ind.ema9[s]); add("EMA 21", ind.ema21[s]); }
       if (m.overlays.sma50) add("SMA 50", ind.sma50[s]);
       if (m.overlays.sma200) add("SMA 200", ind.sma200[s]);
+      if (m.svwap?.vwap[s] != null) { add("S-VWAP", m.svwap.vwap[s]); add("+1σ / −1σ", m.svwap.u1[s]); rows.push(["", m.svwap.l1[s].toFixed(2)]); }
       add("RSI", ind.rsi[s], 0);
       add("MACD H", ind.macd.hist[s], 3);
     }

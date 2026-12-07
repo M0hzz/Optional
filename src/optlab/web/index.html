@@ -169,7 +169,9 @@
           crosses VWAP on volume over 1.2&times; its 20-bar average with a body over half the 14-bar ATR: supply from the
           bar's high + 0.5% down to VWAP, demand from VWAP down to its low &minus; 0.5%; 5 of each kept; a close beyond a zone
           breaks it. BIAS: more unbroken demand zones than supply (green, BULL) or fewer (red, BEAR). EMA 9: close above or
-          below the 9-period EMA. VOL: volume against normal for that candle, by its direction. Hover a square for its numbers.</p>
+          below the 9-period EMA. S-VWAP (intraday): close above or below the regular-session VWAP, which starts again at
+          each 09:30 open, full colour at its 1-sigma band and marked &plusmn;1&sigma; / &plusmn;2&sigma; beyond the bands. VOL: volume against
+          normal for that candle, by its direction. Hover a square for its numbers.</p>
       </section>
 
       <section class="panel">
@@ -370,6 +372,7 @@
               <button class="tg sma50" data-o="sma50" aria-pressed="true">SMA 50</button>
               <button class="tg sma200" data-o="sma200" aria-pressed="false">SMA 200</button>
               <button class="tg bb" data-o="bb" aria-pressed="false">BOLLINGER</button>
+              <button class="tg svwap" data-o="svwap" aria-pressed="true" title="Regular-session VWAP with 1 and 2 standard-deviation bands (intraday timeframes)">S-VWAP</button>
               <button class="tg" data-o="vol" aria-pressed="true">VOLUME</button>
             </div>
             <div class="toggles" id="osc-pick" role="group" aria-label="Lower pane">
