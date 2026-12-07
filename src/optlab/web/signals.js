@@ -26,7 +26,7 @@ const ROW_LABEL = { "1m": "1 MIN", "5m": "5 MIN", "15m": "15 MIN", "1h": "HOUR",
 const INTRADAY = new Set(["1m", "5m", "15m", "1h"]);
 const WORD = { 1: "GREEN", "-1": "RED", 0: "NEUTRAL" };
 // a square's name (entries logged under squares no longer on the board keep their old key)
-const OLD = { trend: "TREND", short: "EMA 9/21", medium: "SMA 50", long: "SMA 200", momentum: "MACD", rsi: "RSI", bands: "BOLL" };
+const OLD = { trend: "TREND", short: "EMA 9/21", medium: "SMA 50", long: "SMA 200" };
 const labelOf = (k) => B.BOARD.find(([x]) => x === k)?.[1] ?? `${OLD[k] || String(k).toUpperCase()} (old)`;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch { return d; } };

@@ -7,7 +7,7 @@ import { createSignals } from "./signals.js";
 import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
 import * as DC from "./decide.js";
-import { sessionVWAP, todRVOL, volumeProfile } from "./board.js";
+import { sessionVWAP, todRVOL, volumeProfile, readBoard, withPrice, extendBars, boardEvents } from "./board.js";
 import * as SC from "./scan.js";
 import * as V from "./vol.js";
 
@@ -84,7 +84,7 @@ function newTab(from = {}) {
     id: Math.random().toString(36).slice(2, 9), sym: null, side: "calls", budget: 300, pick: null, exp: null,
     horizon: 5, seed: 1, scenario: null, lever: { price: null, day: 0, iv: 0, volume: 1, touched: false },
     levelR: "", levelS: "", autoR: true, autoS: true, range: "6M", tf: "1d", hbars: 24,
-    overlays: { ema: true, sma50: true, sma200: false, bb: false, vol: true }, osc: "rsi",
+    overlays: { ema: true, sma50: true, sma200: false, vol: true }, osc: "rvol",
     ...structuredClone(Object.fromEntries(KEEP.filter((k) => k in from).map((k) => [k, from[k]]))),
     // live data, never saved
     summary: null, expData: null, pickData: null, contract: null, row: null, spot: null, levels: {}, bars: [],
@@ -187,7 +187,6 @@ function positions() {
     const c = t.contract, p = t.pick, L = t.lever, row = t.row;
     const simPrice = L.touched && L.price != null ? L.price : t.spot;
     const mark = t.estMark ?? (row ? row.mid ?? row.ask : p.entry);
-    const closes = histCloses(t);
     const sc = S.SCENARIOS.find((x) => x.id === t.scenario);
     const moved = L.touched && (L.day > 0 || L.iv !== 0 || Math.abs(simPrice - t.spot) > 1e-9);
     return {
@@ -197,7 +196,7 @@ function positions() {
       simPnl: S.pnlAt(c, simPrice, L.day, 1 + L.iv / 100),
       simNote: !moved ? "levers at now" : `${sc ? sc.name.toLowerCase() + " · " : ""}${money(simPrice)} at ${ahead(L.day, t)}`,
       spot: t.spot, changePct: t.summary?.change_pct ?? null, strike: c.strike, breakeven: S.breakeven(c),
-      read: closes.length >= 30 ? I.readout(closes, undefined, t.tf) : null, lv: t.lv,
+      read: readBoard(barsNow(t)), lv: t.lv,
       decision: t.decision, netNow: t.netNow, earn: t.earn,
     };
   });
@@ -671,10 +670,10 @@ function renderTab() {
   renderRanges();
   $("sig-pick-src").textContent = `TREND ON ${LV.TF_LABEL[st.tf] || "DAILY"} BARS`;
   if (chart) chart.view = st.view ? { ...st.view } : null;
-  for (const b of $("osc-pick").children) b.setAttribute("aria-pressed", b.dataset.o === st.osc);
+  for (const b of $("osc-pick").children) b.setAttribute("aria-pressed", st.osc !== "none");
   if (st.summary) renderExps();
   renderLadder();
-  renderSignals("sig-pick", histCloses(st), "NOW", st.levels.rel_volume);
+  renderSignals("sig-pick", barsNow(st), "NOW", st.levels.rel_volume);
   onQuote();
 }
 
@@ -759,7 +758,7 @@ function renderLadder() {
 // What every row on the ladder is judged against: the trend on this tab's timeframe, the nearest levels, earnings,
 // the time, and the cool-down after a CUT.
 function goContext(d, px, isCall) {
-  const closes = histCloses(st), rd = closes.length >= 30 ? I.readout(closes, undefined, st.tf) : null;
+  const rd = readBoard(barsNow(st));
   const clock = DC.marketClock(), R = { ...DC.DEFAULT_RULES, ...rules };
   const lastCut = record.find((x) => x.word === "CUT");
   const cooldownLeft = lastCut ? COOLDOWN_MIN - (Date.now() - lastCut.at) / 60000 : 0;
@@ -936,6 +935,9 @@ function rebuildScenario() {
 }
 
 // ---------------------------------------------------------------- indicators on real history + the simulated future
+// The real bars with the live price in the last one.
+const barsNow = (t) => withPrice(t.bars || [], t.spot);
+
 function histCloses(t) {
   const c = t.bars.map((b) => b.c);
   if (c.length && t.spot) c[c.length - 1] = t.spot;     // today's bar is still forming: use the live price
@@ -959,18 +961,20 @@ function closesAtLever() {
   return { closes: hist.concat(fut), histLen: hist.length, simulated: fut.length > 0 };
 }
 
-function renderSignals(id, closes, when, relVol) {
+// The TREND cards: the signal board's indicators at the last bar (board.js readBoard), real or simulated.
+function renderSignals(id, bars, when, relVol) {
   const box = $(id);
-  if (closes.length < 30) { box.replaceChildren(); return; }
-  const r = I.readout(closes, undefined, st.tf);
+  const r = readBoard(bars);
+  if (!r) { box.replaceChildren(); return; }
   const cards = [
     ["verdict", "TREND", r.verdict],
-    ["short", "SHORT · EMA 9/21", r.short],
-    ["medium", "MEDIUM · SMA 50", r.medium],
-    ["long", "LONG · SMA 200", r.long],
-    ["momentum", "MOMENTUM · MACD", r.momentum],
-    ["rsi", "RSI 14", r.rsi],
-    ["bands", "BOLLINGER", r.bands],
+    ["vwap", "VWAP", r.vwap],
+    ["svwap", "S-VWAP", r.svwap],
+    ["ema9", "EMA 9", r.ema9],
+    ["frvp", "FRVP", r.frvp],
+    ["zone", "S&D ZONE", r.zone],
+    ["bias", "BIAS", r.bias],
+    ["rvol", "RVOL", r.rvol],
   ];
   if (relVol != null) cards.push(["vol", "VOLUME", { tone: relVol >= 1.5 ? "hot" : relVol <= 0.6 ? "cold" : "flat", value: `${relVol.toFixed(1)}×`, text: relVol >= 1.5 ? "heavy: moves carry further" : relVol <= 0.6 ? "light: moves fade" : "normal" }]);
   box.replaceChildren(...cards.filter(([, , v]) => v).map(([key, label, v]) => {
@@ -1018,7 +1022,7 @@ function paint() {
   }
   const at = closesAtLever();
   const simVol = st.scenario ? S.volumeAt(L.volume, L.day) : null;
-  renderSignals("sig-sim", at.closes, `SIGNALS · ${LV.TF_LABEL[st.tf] || "DAILY"} · ${at.simulated ? "SIMULATED " + ahead(L.day) : "NOW"}`,
+  renderSignals("sig-sim", extendBars(barsNow(st), at.closes.slice(at.histLen), st.tf, L.volume), `SIGNALS · ${LV.TF_LABEL[st.tf] || "DAILY"} · ${at.simulated ? "SIMULATED " + ahead(L.day) : "NOW"}`,
                 simVol ?? st.levels.rel_volume);
   const view = chartSeries();
   renderEvents(view);
@@ -1032,7 +1036,7 @@ function chartSeries() {
   const hist = histCloses(st), path = st.roll || st.story;
   const fut = path ? barCloses(path, st.roll ? st.roll.upto : path.price.length - 1) : [];
   const all = hist.concat(fut);
-  const ev = path && hist.length > 30 ? I.events(all, hist.length, ctx()) : [];
+  const ev = path && hist.length > 30 ? boardEvents(extendBars(barsNow(st), fut, st.tf, st.lever.volume), hist.length, ctx()) : [];
   return { hist, fut, all, ind: all.length >= 30 ? I.compute(all) : null, ev, from: Math.max(0, hist.length - 30) };
 }
 
@@ -1162,7 +1166,7 @@ function drawChart(view) {
     if (!found && isFinite(active)) levels.push({ price: active, kind, active: true, touches: 0 });
   }
   chart.setModel({
-    bars, histLen: bars.length, futureBars, closes: view.all, ind: view.ind, overlays: st.overlays, osc: st.osc,
+    bars, histLen: bars.length, futureBars, closes: view.all, ind: view.ind, overlays: st.overlays, osc: st.osc === "none" ? "none" : "rvol",
     showVolume: st.overlays.vol !== false, avgVolume: avg, levels, intraday: !!u.intraday, barWord: u.word,
     futureLabel: (k) => (u.intraday ? `+${hours(k, u)}` : u.word === "WEEK" ? `W+${k}` : `D+${k}`),
     strike: st.contract?.strike ?? null, breakeven: st.contract ? S.breakeven(st.contract) : null,
@@ -1172,7 +1176,7 @@ function drawChart(view) {
     simBars: roll ? simCandles(roll, roll.upto).map((c) => ({ ...c, s: hiIdx + c.d })) : [],
     simVol, lever: st.contract ? { s: hiIdx + L.day * u.spd / u.spb, p: L.price } : null, markers: view.ev,
     svwap: u.intraday && st.overlays.svwap !== false ? sessionVWAP(bars) : null,
-    rvol: u.intraday && st.osc === "rvol" ? todRVOL(bars).rvol : null,
+    rvol: u.intraday && st.osc !== "none" ? todRVOL(bars).rvol : null,
     frvp: st.overlays.frvp !== false ? volumeProfile(bars) : null,
     defaultBars: LV.rangeBars(st.tf, st.range),
   }, st.view);
@@ -1443,8 +1447,8 @@ function wire() {
   $("zoom-reset").addEventListener("click", () => { if (chart) { chart.resetView(); chart.draw(); } });
   for (const b of $("osc-pick").children) {
     b.addEventListener("click", () => {
-      st.osc = b.dataset.o;
-      for (const x of $("osc-pick").children) x.setAttribute("aria-pressed", x === b);
+      st.osc = st.osc === "none" ? "rvol" : "none";             // (tabs saved with RSI or MACD down there show RVOL)
+      b.setAttribute("aria-pressed", st.osc !== "none");
       saveTabs();
       paint();
     });
@@ -1489,7 +1493,7 @@ home = createHome({
   clearRecord: () => { record = []; writeJSON(RECORD_KEY, record); },
   currentSymbol: () => (view === "tab" ? st.sym : null),
   currentSide: () => ({ bars: st.bars, changePct: st.summary?.change_pct ?? null,
-                        verdict: st.bars.length >= 30 ? I.readout(histCloses(st)).verdict.value : undefined }),
+                        verdict: readBoard(barsNow(st))?.verdict.value }),
 });
 signals = createSignals({
   $, api, tone, openSymbol, showSignals, onSignals: () => view === "signals", volRead,

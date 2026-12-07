@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as TL from "../src/optlab/web/timelapse.js";
-import * as I from "../src/optlab/web/ind.js";
 import * as B from "../src/optlab/web/board.js";
 
 // 120 daily bars: 60 rising, then 60 falling
@@ -52,17 +51,6 @@ test("lengths in trading time", () => {
   assert.equal(TL.lasted(156, "5m"), "2.0 trading days");
   assert.equal(TL.lasted(6, "1d"), "6 days");
   assert.equal(TL.lasted(1, "1w"), "1 week");
-});
-
-test("'crossed ... ago' speaks the timeframe's units", () => {
-  assert.equal(I.barsAgo(30, "1m"), "30 min");
-  assert.equal(I.barsAgo(27, "5m"), "2h 15m");
-  assert.equal(I.barsAgo(3, "1h"), "3h");
-  assert.equal(I.barsAgo(26, "1d"), "26d");
-  assert.equal(I.barsAgo(4, "1w"), "4w");
-  const up = Array.from({ length: 80 }, (_, i) => 100 + (i < 70 ? -i * 0.1 : (i - 70) * 2));
-  assert.match(I.readout(up, undefined, "1m").short.text, /crossed \d+ min ago/);
-  assert.match(I.readout(up).short.text, /crossed \d+d ago/);
 });
 
 test("linked period: one axis for every timeframe", () => {

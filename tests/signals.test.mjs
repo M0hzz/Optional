@@ -4,7 +4,7 @@ import { filterLog, NO_FILTER } from "../src/optlab/web/signals.js";
 
 const now = new Date("2026-11-20T15:00:00").getTime();
 const log = [
-  { t: now - 60e3, sym: "SPY", tf: "5m", key: "rsi", to: 1 },
+  { t: now - 60e3, sym: "SPY", tf: "5m", key: "vwap", to: 1 },
   { t: now - 2 * 3600e3, sym: "NVDA", tf: "1d", key: "vol", to: -1 },
   { t: now - 3 * 86400e3, sym: "SPY", tf: "1w", key: "trend", to: -1 },
   { t: now - 30 * 86400e3, sym: "QQQ", tf: "1d", key: "short", to: 0 },

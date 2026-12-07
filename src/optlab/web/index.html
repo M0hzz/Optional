@@ -67,7 +67,7 @@
           <input id="home-watch-input" placeholder="ADD SYMBOLS: SPY, NASDAQ, NVDA" aria-label="Symbols to watch" spellcheck="false">
           <button class="btn" type="submit">+ WATCH</button>
         </form>
-        <p class="hint">Watched whether or not you hold anything on them. S M L Mo = short, medium and long-term trend and momentum. The bar shows the
+        <p class="hint">Watched whether or not you hold anything on them. V SV E9 VP B = VWAP, session VWAP, EMA 9, volume profile and S&amp;D bias (green above or bullish, red below or bearish). The bar shows the
           price between its nearest support and resistance; a level within 1% lights up. Indexes work too: SPX, NDX, NASDAQ, DJI, VIX.</p>
       </section>
 
@@ -374,18 +374,15 @@
               <button class="tg ema" data-o="ema" aria-pressed="true">EMA 9/21</button>
               <button class="tg sma50" data-o="sma50" aria-pressed="true">SMA 50</button>
               <button class="tg sma200" data-o="sma200" aria-pressed="false">SMA 200</button>
-              <button class="tg bb" data-o="bb" aria-pressed="false">BOLLINGER</button>
               <button class="tg svwap" data-o="svwap" aria-pressed="true" title="Regular-session VWAP with 1 and 2 standard-deviation bands (intraday timeframes)">S-VWAP</button>
               <button class="tg frvp" data-o="frvp" aria-pressed="true" title="Fixed-range volume profile of the last 100 bars: POC (orange), value area (blue, 70% of the volume)">FRVP</button>
               <button class="tg" data-o="vol" aria-pressed="true">VOLUME</button>
             </div>
             <div class="toggles" id="osc-pick" role="group" aria-label="Lower pane">
-              <button class="tg" data-o="rsi" aria-pressed="true">RSI</button>
-              <button class="tg" data-o="macd" aria-pressed="false">MACD</button>
-              <button class="tg" data-o="rvol" aria-pressed="false" title="Time-of-day cumulative RVOL: the session's volume so far against the same point of the previous 20 sessions (intraday timeframes)">RVOL</button>
+              <button class="tg" data-o="rvol" aria-pressed="true" title="Time-of-day cumulative RVOL: the session's volume so far against the same point of the previous 20 sessions (intraday timeframes)">RVOL</button>
             </div>
           </div>
-          <canvas id="future" class="chart big" aria-label="Interactive chart: candles, volume and RSI or MACD. Scroll or pinch to zoom, drag to pan, hover for values."></canvas>
+          <canvas id="future" class="chart big" aria-label="Interactive chart: candles, volume and RVOL. Scroll or pinch to zoom, drag to pan, hover for values."></canvas>
           <p class="hint chart-hint">Scroll or pinch to zoom · drag to pan · hover for a bar's values · double-click to reset. Hollow candles are simulated.</p>
           <canvas id="payoff" class="chart short" aria-label="Profit or loss at each stock price"></canvas>
         </div>
@@ -429,7 +426,7 @@
         <li><b>Each scenario</b> is a scripted price story (for example: reach resistance, break it, follow through) with random noise around it. PLAY shows one roll; the shaded band holds 8 of 10 rolls.</li>
         <li><b>Volume</b> doesn't choose a direction. It scales how far the move goes (by the square root of volume), and the surge fades by half every 2 days.</li>
         <li><b>Volatility</b> rises 3% for each 1% the price falls, eases 1.5% for each 1% it rises, and gets a small lift from a volume surge.</li>
-        <li><b>Indicators</b> use the stock's last year of daily closes, then the simulated days, so they change as a scenario plays: EMA 9/21 (short trend), SMA 50 and 200 (medium and long trend), MACD 12/26/9 (momentum), RSI 14 (overbought above 70, oversold below 30), Bollinger 20/2 (range and squeezes). TREND counts the four trend signals: 3 or more pointing the same way is an uptrend or downtrend, otherwise mixed.</li>
+        <li><b>TREND cards</b> are the signal board's indicators on this tab's timeframe, read at the last real bar (NOW) and again with the simulated bars added (as a scenario plays): VWAP (20-bar moving), S-VWAP (session VWAP and bands, intraday), EMA 9, FRVP (where price sits against the last 100 bars' value area), S&amp;D ZONE and BIAS (supply and demand zones), RVOL (intraday). TREND counts VWAP, S-VWAP, EMA 9, FRVP and BIAS: 3 or more green and more green than red is an uptrend, the same in red a downtrend, otherwise mixed. The events under the chart are the same indicators firing: VWAP, EMA 9 and S-VWAP crosses, ±2σ stretches, breaks out of the value area, new zones.</li>
         <li><b>Scan:</b> SCAN EVERY EXPIRATION lists one side's contracts across every expiration up to DAYS OUT, within your budget. COST is one contract; DELTA how much it moves per $1 in the stock; PER $1 what one contract gains or loses on a $1 move; PER $100 that for every $100 spent; DECAY / DAY what it loses to time each day if nothing else changes; SPREAD what buying and selling straight away costs. BEST TRADE-OFF keeps only contracts that nothing else beats on both price and delta: every other contract is both dearer and lower in delta than one of these. Tap a row to pick it.</li>
         <li><b>Volume:</b> VOL 1.8× means 1.8 times the volume this stock normally trades by this time of day (the median of its last 10 sessions at each time of day, from 5-minute bars, so one news day doesn't skew it, so a busy open doesn't look heavy and a quiet lunch doesn't look dead). QUIET under 0.7×, NORMAL to 1.3×, BUSY to 2×, HEAVY above. "15m 3.1× ▲" is the last 15 minutes against those same 15 minutes on other days, and which way the price went. On the signal board, VOL is the last bar's volume against normal for that bar: green when heavy volume pushed the price up, red when it pushed it down, white when volume was ordinary.</li>
         <li><b>GO / HOLD / CUT:</b> the contract list scores every contract against your rules. "Chance" is the probability the stock reaches the price where one contract nets your target at the bid before your exit (a random walk at the option's own implied volatility, with time decay charged), and "stop" the same for your stop. GO needs every check: within budget, not a lottery ticket (delta under 0.20, a spread over 15%, or expiring today), the trend on the tab's timeframe pointing your way, the target price short of the next resistance (calls) or support (puts), at least a 30% chance of the target before your exit (the odds never favour the target over a nearer stop: the trend is the edge), enough time before your exit, no earnings while you'd hold, and not within 15 minutes of a CUT. An open position shows TAKE PROFIT at the target, CUT at the stop (or before earnings on a swing), TIME'S UP at 15:45 for a day trade or 2 days before expiry for a swing, otherwise HOLD. Earnings dates come from Nasdaq's calendar.</li>

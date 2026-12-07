@@ -1,4 +1,4 @@
-// The interactive price chart: candles, volume and RSI or MACD in three stacked panes that share one x axis.
+// The interactive price chart: candles, volume and the time-of-day RVOL in stacked panes that share one x axis.
 //
 //   wheel / pinch / + -   zoom around the cursor         drag      pan
 //   hover / touch         crosshair with the bar's values double-click or RESET   back to the default view
@@ -13,7 +13,7 @@ const C = {
   bg: "#050816", grid: "#151d40", axis: "#6f7ea8", text: "#dfe9ff",
   up: "#26d07c", down: "#ff4d6d", upSim: "rgba(38, 208, 124, 0.55)", downSim: "rgba(255, 77, 109, 0.55)",
   res: "#ff8a3d", sup: "#3db8ff", strike: "#ffc531", be: "#eaf6ff",
-  ema9: "#ffe066", ema21: "#ff7ae6", sma50: "#9db4ff", sma200: "#c9cfdf", bb: "#7f8fb8",
+  ema9: "#ffe066", ema21: "#ff7ae6", sma50: "#9db4ff", sma200: "#c9cfdf",
   poc: "#ff9f1a", va: "rgba(91, 160, 255, 0.9)", svwap: "#3d8bff", svwap1: "rgba(255, 166, 61, 0.85)", svwapUp2: "rgba(255, 77, 109, 0.7)", svwapLo2: "rgba(38, 208, 124, 0.7)",
   story: "#7dff5a", roll: "#ffffff", band: "rgba(125, 255, 90, 0.10)",
   vol: "rgba(111, 126, 168, 0.55)", volSim: "rgba(125, 255, 90, 0.35)",
@@ -142,8 +142,8 @@ export class PriceChart {
 
     const x0 = 8, x1 = w - 62, axisH = 18;
     const usable = h - axisH - 8;
-    const volH = m.showVolume ? Math.round(usable * 0.14) : 0, oscH = Math.round(usable * 0.2), gap = 8;
-    const priceH = usable - volH - oscH - gap * (m.showVolume ? 2 : 1);
+    const volH = m.showVolume ? Math.round(usable * 0.14) : 0, oscH = m.osc === "rvol" ? Math.round(usable * 0.2) : 0, gap = 8;
+    const priceH = usable - volH - oscH - gap * ((m.showVolume ? 1 : 0) + (oscH ? 1 : 0));
     const P = { top: 6, bot: 6 + priceH }, V = { top: P.bot + gap, bot: P.bot + gap + volH }, O = { top: (m.showVolume ? V.bot : P.bot) + gap, bot: (m.showVolume ? V.bot : P.bot) + gap + oscH };
     this.L = { x0, x1, P, V, O, w, h };
     const { a, b } = this.view;
@@ -258,17 +258,6 @@ export class PriceChart {
       }
       g.setLineDash([]);
     }
-    // Bollinger fill under the lines
-    if (m.overlays.bb && m.ind) {
-      const { up, lo: bl } = m.ind.bb;
-      const s0 = Math.max(Math.floor(a), 0), s1 = Math.min(Math.ceil(b), up.length - 1);
-      g.fillStyle = "rgba(127, 143, 184, 0.07)"; g.beginPath();
-      let first = true;
-      for (let i = s0; i <= s1; i++) if (up[i] != null) { first ? g.moveTo(X(this._slot(i)), Y(up[i])) : g.lineTo(X(this._slot(i)), Y(up[i])); first = false; }
-      for (let i = s1; i >= s0; i--) if (bl[i] != null) g.lineTo(X(this._slot(i)), Y(bl[i]));
-      g.closePath(); g.fill();
-    }
-
     // candles
     const bwHist = Math.max(1, Math.min(slotW * 0.68, 14)), bw = bwHist, bwSim = Math.max(1, Math.min(simSlotW * 0.68, 22));
     const candle = (s, o, hh, ll, c, sim) => {
@@ -341,7 +330,6 @@ export class PriceChart {
     }
 
     // oscillator
-    const ind = m.ind;
     if (m.osc === "rvol") {
       // time-of-day cumulative RVOL: a histogram coloured like the script, with its 0.8 / 1 / 1.5 / 2 lines
       const rv = m.rvol || [], s0 = Math.max(Math.floor(a) - 1, 0), s1 = Math.min(Math.ceil(b) + 1, rv.length - 1);
@@ -358,41 +346,13 @@ export class PriceChart {
         g.fillRect(X(this._slot(i)) - bw / 2, OY(v), bw, OY(0) - OY(v));
       }
       this.OY = OY; this.OTOP = top;
-    } else if (ind) {
-      const s0 = Math.max(Math.floor(a) - 1, 0), s1 = Math.min(Math.ceil(b) + 1, m.closes.length - 1);
-      if (m.osc === "rsi") {
-        const OY = (v) => O.bot - (O.bot - O.top) * (v / 100);
-        g.fillStyle = "rgba(255, 77, 109, 0.07)"; g.fillRect(x0, OY(100), x1 - x0, OY(70) - OY(100));
-        g.fillStyle = "rgba(38, 208, 124, 0.07)"; g.fillRect(x0, OY(30), x1 - x0, OY(0) - OY(30));
-        g.strokeStyle = C.grid;
-        for (const v of [30, 50, 70]) { g.beginPath(); g.moveTo(x0, OY(v)); g.lineTo(x1, OY(v)); g.stroke(); }
-        this._line(g, ind.rsi, s0, s1, X, OY, "#c9b8ff", 1.4);
-        this.OY = OY;
-      } else {
-        const { line, signal, hist } = ind.macd;
-        let amax = 0;
-        for (let i = s0; i <= s1; i++) for (const s of [line, signal, hist]) if (s[i] != null) amax = Math.max(amax, Math.abs(s[i]));
-        amax = amax * 1.15 || 1;
-        const OY = (v) => O.top + (O.bot - O.top) * (1 - (v + amax) / (2 * amax));
-        g.strokeStyle = C.grid; g.beginPath(); g.moveTo(x0, OY(0)); g.lineTo(x1, OY(0)); g.stroke();
-        for (let i = s0; i <= s1; i++) {
-          if (hist[i] == null) continue;
-          const sim = i > hiIdx, w2 = sim ? bwSim : bw;
-          g.fillStyle = hist[i] >= 0 ? (sim ? C.upSim : "rgba(38, 208, 124, 0.6)") : (sim ? C.downSim : "rgba(255, 77, 109, 0.6)");
-          g.fillRect(X(this._slot(i)) - w2 / 2, Math.min(OY(0), OY(hist[i])), w2, Math.abs(OY(hist[i]) - OY(0)));
-        }
-        this._line(g, line, s0, s1, X, OY, "#5fd8ff", 1.4);
-        this._line(g, signal, s0, s1, X, OY, "#ff9d5c", 1.2);
-        this.OY = OY;
-      }
     }
     g.restore();
 
     // pane labels, right axis
     g.fillStyle = C.axis;
     for (const t of ticks) g.fillText(fmt(t), x1 + 6, Y(t) + 4);
-    g.fillText(m.osc === "rsi" ? "RSI 14" : m.osc === "rvol" ? (m.rvol ? "TIME-OF-DAY CUMULATIVE RVOL" : "RVOL: intraday timeframes only") : "MACD 12/26/9", x0 + 4, O.top + 12);
-    if (m.osc === "rsi" && this.OY) { g.fillText("70", x1 + 6, this.OY(70) + 4); g.fillText("30", x1 + 6, this.OY(30) + 4); }
+    if (m.osc === "rvol") g.fillText(m.rvol ? "TIME-OF-DAY CUMULATIVE RVOL" : "RVOL: intraday timeframes only", x0 + 4, O.top + 12);
     if (m.osc === "rvol" && m.rvol && this.OY) for (const v of [1, 2]) g.fillText(`${v}×`, x1 + 6, this.OY(v) + 4);
     if (m.showVolume) g.fillText("VOLUME" + (m.avgVolume ? " · dashed: 20-bar average" : ""), x0 + 4, V.top + 12);
     // level tags on the axis
@@ -438,7 +398,6 @@ export class PriceChart {
     if (ind && O.ema) out.push([ind.ema9, C.ema9, 1.3, "EMA 9"], [ind.ema21, C.ema21, 1.3, "EMA 21"]);
     if (ind && O.sma50) out.push([ind.sma50, C.sma50, 1.6, "SMA 50"]);
     if (ind && O.sma200) out.push([ind.sma200, C.sma200, 1.6, "SMA 200"]);
-    if (ind && O.bb) out.push([ind.bb.up, C.bb, 1, "BOLLINGER"], [ind.bb.lo, C.bb, 1, null]);
     const sv = m.svwap;
     if (sv) {
       out.push([sv.vwap, C.svwap, 2, "S-VWAP", sv.start], [sv.u1, C.svwap1, 1, "±1σ", sv.start], [sv.l1, C.svwap1, 1, null, sv.start],
@@ -503,8 +462,6 @@ export class PriceChart {
       if (m.overlays.sma200) add("SMA 200", ind.sma200[s]);
       if (m.rvol?.[s] != null) add("RVOL", m.rvol[s]);
       if (m.svwap?.vwap[s] != null) { add("S-VWAP", m.svwap.vwap[s]); add("+1σ / −1σ", m.svwap.u1[s]); rows.push(["", m.svwap.l1[s].toFixed(2)]); }
-      add("RSI", ind.rsi[s], 0);
-      add("MACD H", ind.macd.hist[s], 3);
     }
     for (const e of m.markers) if (e.i === s) rows.push(["▶", e.label]);
     // box

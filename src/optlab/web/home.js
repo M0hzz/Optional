@@ -2,13 +2,13 @@
 //
 //   POSITIONS   every tab that holds a contract: live P&L, the simulated P&L from whatever its levers and scenario
 //               are set to, the underlying's trend and where its price sits between support and resistance.
-//   MONITOR     symbols watched whether or not you hold anything on them: trend health, RSI, nearest levels.
+//   MONITOR     symbols watched whether or not you hold anything on them: trend health, RVOL or zone, nearest levels.
 //   CHAINS      an anchor symbol and the symbols linked to it, compared day by day (see rel.js).
 //   DOCK        the same watched symbols as a strip pinned to the bottom of every tab; symbols linked to the
 //               tab's own ticker come first, with how they relate to it.
 //
 // Quotes for the monitor come from a light route (no option chain), refreshed with every poll.
-import * as I from "./ind.js";
+import * as B from "./board.js";
 import * as LV from "./levels.js";
 import * as R from "./rel.js";
 
@@ -40,10 +40,8 @@ export function createHome(app) {
     const d = get(sym);
     if (!d.bars || !d.bars.length) return;
     const price = d.quote?.price ?? d.bars.at(-1).c;
-    const closes = d.bars.map((b) => b.c);
-    closes[closes.length - 1] = price;
     d.price = price;
-    d.read = closes.length >= 30 ? I.readout(closes, undefined, cfg.tf) : null;
+    d.read = B.readBoard(B.withPrice(d.bars, price));
     d.lv = LV.findLevels(d.bars, LV.rangeBars(cfg.tf, cfg.range), price, 4, LV.TF_TOL[cfg.tf]);
   }
 
@@ -90,9 +88,9 @@ export function createHome(app) {
 
   function lights(read) {
     const box = el("span", "lights");
-    for (const [key, label] of [["short", "S"], ["medium", "M"], ["long", "L"], ["momentum", "Mo"]]) {
+    for (const [key, label, name] of [["vwap", "V", "VWAP"], ["svwap", "SV", "Session VWAP"], ["ema9", "E9", "EMA 9"], ["frvp", "VP", "Volume profile"], ["bias", "B", "S&D bias"]]) {
       const v = read?.[key], dot = el("i", `light ${v ? "l-" + v.tone : "off"}`, label);
-      dot.title = v ? `${{ short: "Short term (EMA 9/21)", medium: "Medium term (SMA 50)", long: "Long term (SMA 200)", momentum: "Momentum (MACD)" }[key]}: ${v.value}, ${v.text}` : "not enough history";
+      dot.title = v ? `${name}: ${v.value}, ${v.text}` : key === "svwap" && (cfg.tf === "1d" || cfg.tf === "1w") ? `${name}: intraday only` : "not enough history";
       box.append(dot);
     }
     return box;
@@ -184,11 +182,13 @@ export function createHome(app) {
     tr.append(trendChip(d.read), lights(d.read));
     card.append(tr);
     const stats = el("div", "mon-stats");
-    const rsi = d.read?.rsi;
-    const s1 = el("span", rsi ? `rsi ${rsi.tone}` : "rsi", rsi ? `RSI ${rsi.value}` : "RSI —");
-    if (rsi) s1.title = rsi.text;
+    // RVOL on intraday timeframes, the S&D zone on daily and weekly ones; then where price sits in the volume profile
+    const r1 = d.read?.rvol, z = d.read?.zone, vp = d.read?.frvp;
+    const s1 = r1 ? el("span", `rd ${r1.tone}`, `RVOL ${r1.value}`) : el("span", `rd ${z?.tone || ""}`, z ? `ZONE ${z.value}` : "ZONE —");
+    s1.title = (r1 || z)?.text || "";
     const s2 = app.volChip(sym);
-    const s3 = el("span", "", d.read?.bands?.text.includes("SQUEEZE") ? "SQUEEZE" : "");
+    const s3 = el("span", `rd ${vp?.tone || ""}`, vp ? `FRVP ${vp.value}` : "");
+    if (vp) s3.title = vp.text;
     stats.append(s1, s2, s3);
     card.append(stats);
     if (d.price != null) card.append(rangeBar(d.price, d.lv));
@@ -290,7 +290,7 @@ export function createHome(app) {
       if (linked.has(sym) && curSide && d.bars) rel = R.relation(curSide, side(sym));
       const vr = app.volRead(sym)?.pace?.rvol;
       const sub = el("span", "dchip-sub", rel ? `⛓ ${cur} ${rel.lead.replace(/ over 20 \w+$/, "")}${rel.flags.length ? " · " + rel.flags[0] : ""}`
-        : `${d.read?.verdict.value ?? ""}${d.read?.rsi ? " · RSI " + d.read.rsi.value : ""}${vr != null ? ` · VOL ${vr.toFixed(1)}×` : ""}`);
+        : `${d.read?.verdict.value ?? ""}${d.read?.rvol ? " · RVOL " + d.read.rvol.value : ""}${vr != null ? ` · VOL ${vr.toFixed(1)}×` : ""}`);
       if (vr >= 1.3) chip.classList.add(vr >= 2 ? "vheavy" : "vbusy");
       if (rel?.flags.length) sub.classList.add("flagged");
       chip.append(sub);
