@@ -144,8 +144,6 @@
       <div class="subtabs" role="tablist" aria-label="Signals">
         <button class="tg" id="sig-sub-board" role="tab">BOARD &amp; ALERTS</button>
         <button class="tg" id="sig-sub-tl" role="tab">TIMELAPSE</button>
-        <button class="tg" id="sig-sub-en" role="tab">ENTRIES</button>
-        <button class="tg" id="sig-sub-wn" role="tab">WINNERS</button>
       </div>
       <div id="sig-main" class="home">
       <section class="panel">
@@ -188,46 +186,6 @@
           what changed while it was closed is logged when you come back.</p>
       </section>
       </div>
-      <section class="panel" id="sig-wn" hidden>
-        <h2><span class="step">&#9733;</span> WINNERS <span class="tag">HINDSIGHT, CHECKED</span></h2>
-        <div class="tl-controls">
-          <div class="toggles" id="wn-tickers" role="group" aria-label="Ticker"></div>
-          <div class="toggles" id="wn-side" role="group"><span class="k">SIDE</span><button class="tg" data-v="1">CALLS</button><button class="tg" data-v="-1">PUTS</button></div>
-          <div class="toggles" id="wn-mode" role="group"><span class="k">ENTRIES</span><button class="tg" data-v="day5">5 MIN · DAY</button><button class="tg" data-v="day15">15 MIN · DAY</button><button class="tg" data-v="swing">HOURLY · SWING</button></div>
-          <div class="toggles" id="wn-target" role="group"><span class="k">PROFIT</span><button class="tg" data-v="0.1">+10%</button><button class="tg" data-v="0.2">+20%</button><button class="tg" data-v="0.5">+50%</button></div>
-          <div class="toggles" id="wn-stop" role="group"><span class="k">BEFORE LOSING</span><button class="tg" data-v="0.1">10%</button><button class="tg" data-v="0.2">20%</button><button class="tg" data-v="none">NO STOP</button></div>
-          <div class="toggles" id="wn-dte" role="group"><span class="k">CONTRACT</span><button class="tg" data-v="2">2 DAYS</button><button class="tg" data-v="7">7 DAYS</button><button class="tg" data-v="30">30 DAYS</button></div>
-        </div>
-        <div id="wn-body"></div>
-        <ul class="hint pc-rules">
-          <li><b>How a winner is found:</b> every bar of the chosen size (5 or 15 minutes for day trades, an hour for swings) is tried as a call entry and a put entry at its close. The option is at the money with the chosen days left, priced by Black-Scholes at the stock's volatility over the 20 days before (there's no free history of real option prices, and real ones usually cost a bit more). Its value is followed bar by bar, time decay included: a WIN reached the profit before it lost the chosen amount (both inside one bar: the loss counts) and before 15:45 (day trades) or 3 trading days (swings). Of winners a few bars apart only the first is listed, one per move.</li>
-          <li><b>Why the checks:</b> picking winners afterwards always looks good, and some indicator will always seem to "predict" them. Section 2 shows how often each indicator state was followed by a win compared with any moment. Section 3 finds the best two-signal pictures on the first 70% of the history, then tests them on the last 30%, which they never saw: a picture that still wins there is worth watching; one that FADED was luck.</li>
-          <li><b>Data:</b> as far back as the entry bars reach (5-minute: 10 days, 15-minute: a month, hourly: 6 months). 1-minute indicators only exist for the last 5 days, so older moments show them as blank.</li>
-        </ul>
-      </section>
-      <section class="panel" id="sig-en" hidden>
-        <h2><span class="step">&#10148;</span> ENTRY SUGGESTER <span class="tag">BIG DECIDES, SMALL TIMES</span></h2>
-        <div class="tl-controls">
-          <div class="toggles" id="en-tickers" role="group" aria-label="Ticker"></div>
-          <div class="toggles" id="en-delta" role="group" aria-label="Contract delta"><span class="k">CONTRACT DELTA</span>
-            <button class="tg" data-delta="0.3">0.30</button><button class="tg" data-delta="0.5">0.50</button><button class="tg" data-delta="0.7">0.70</button></div>
-          <button class="tg" id="en-tp" title="Sell at the take-profit. Off: the trade rides on until the stop, the middle timeframe turning, or the time limit">TAKE PROFIT</button>
-          <button class="tg" id="en-sl" title="Sell at the stop. Off: the trade rides on until the take-profit, the middle timeframe turning, or the time limit">STOP LOSS</button>
-          <button class="tg" id="en-strict" title="Also require the BIAS (unbroken demand vs supply zones) to agree with the direction">STRICT: BIAS MUST AGREE</button>
-          <button class="tg" id="en-alerts" title="Pop up when a set says ENTER, while the page is open (on any tab)">ALERT ME</button>
-          <span class="k" id="en-rules"></span>
-        </div>
-        <div class="en-now" id="en-now"></div>
-        <div id="en-cards"></div>
-        <ul class="hint pc-rules">
-          <li><b>FROM WINNERS</b> lets the winners (SIGNALS → WINNERS, with its settings) dictate the entry. Every indicator state on every timeframe gets a weight: how much more (or less) often it came before a winner than any moment did, shrunk toward nothing when it was seen only a few times. The picture now is scored into a chance of a winner for calls and for puts; ENTER when that's at least 10 points above any moment's rate, GET READY at 5. Timeframes whose bars don't reach back as far as the entry bars are left out (their readings would mark the recent days, not the indicators). Its proof: the same learning on the first 70% of the history, picking entries on the last 30% it never saw. PASSED THE TEST needs 8+ picks there beating any moment by 10 points (still a small sample); otherwise it's a guess and says so.</li>
-          <li><b>The rule, for calls</b> (puts are the mirror image). 1 DIRECTION on the big timeframe: VWAP and EMA 9 green (STRICT: and the bias not BEAR). 2 SETUP on the middle one: in its last 3 closed bars the price dipped to VWAP or into a demand zone, and it isn't inside a supply zone. 3 TRIGGER on the small one: VWAP and EMA 9 turn green together on a bar, without heavy selling volume. Entry at that bar's close.</li>
-          <li><b>The replay</b> runs the rule bar by bar over every bar the app has, using only bars that had closed at each moment, and treats each entry as a trade with your GO rules: out at +target or &minus;stop (if both happen inside one bar, the stop counts), when the middle timeframe's VWAP turns against you, at 15:45 for day trades (no entries after 15:15), or after the holding days for swings. One contract's dollars are the stock's move &times; the delta &times; 100: no spread or time decay, so real results are a little worse.</li>
-          <li><b>How much history:</b> as far as the small timeframe's bars reach (1-minute: 5 days; 5-minute: 10; 15-minute: a month; hourly: 6 months). A handful of entries proves nothing: compare the win rate with the coin-flip yardstick (a random entry hits a +$50 target before a &minus;$40 stop about 44% of the time) and look for a fair sample.</li>
-          <li><b>Charts:</b> SHOW ON &hellip; CHART under a set opens the ticker's tab and draws its trades on its chart, on the set's trigger timeframe (FROM WINNERS: its picks on history it never saw): &#9650; a call entry, &#9660; a put entry, &#9679; the exit (green gain, red loss) with the result, dotted lines for the take-profit and stop while open. Click a trade in a list to open the chart centred on it; PREV / NEXT TRADE step through them there, CLEAR TRADES takes them off. With no contract picked on that tab, it shows just the chart. TAKE PROFIT and STOP LOSS switch those exits off and on for every set.</li>
-          <li><b>Now:</b> ENTER when the trigger fired on the latest or the previous closed small bar; GET READY when direction and setup are in place; WAIT when only the direction is; NO TRADE otherwise. BY ENTRY HOUR shows when in the day the rule's entries won.</li>
-        </ul>
-      </section>
       <section class="panel" id="sig-tl" hidden>
         <h2><span class="step">&#9719;</span> TIMELAPSE <span class="tag">EVERY CHANGE, HOW LONG EACH COLOUR LASTED</span></h2>
         <div class="tl-controls">
@@ -241,17 +199,14 @@
         </div>
         <p class="hint" id="tl-empty" hidden>No tickers yet. Open a tab with a ticker, or add symbols to the home page's monitor.</p>
         <div id="tl-blocks"></div>
-        <p class="hint">Each strip is one square of the signal board replayed bar by bar: green, white or red as the board
-          would have shown it when each bar closed (deeper = stronger), so nothing depends on having had the page open.
-          On the right, its colour now and for how long. Hover a stretch for when it started and ended. CHANGES lists
-          every change, newest first, with how long the colour before it lasted. Set a PERIOD (or FROM and TO dates) to link
-          every timeframe to the same days on one shared axis: a moment sits at the same place in every block. $ PRICE
-          adds the price over each timeframe and, on every stretch of colour, how much the price moved while it lasted:
-          from the close where the indicator turned that colour to the close where it changed again (or to now). Under
-          each indicator's name: its average move while green (G) and while red (R). A stretch that began before a linked
-          period shows its whole move; hover it for when it started. Times are when the bar closed; lengths
-          are trading time (nights and weekends don't count). Shown: the last 2 days of 1-minute bars, 5 days of
-          5-minute, 10 days of 15-minute, a month of hourly, a year of daily and 3 years of weekly.</p>
+        <p class="hint">One block per indicator, its timeframes stacked inside it. Each strip is that indicator on one
+          timeframe, replayed bar by bar: green, white or red as the board would have shown it when each bar closed (deeper =
+          stronger), so nothing depends on having had the page open. On the right, its colour now and for how long; hover a
+          stretch for when it started and ended, a timeframe's name for the stretch it covers. CHANGES lists every change on
+          every timeframe, newest first, with how long the colour before it lasted. Times are when the bar closed; lengths
+          are trading time. With a PERIOD (2 DAYS to start), every timeframe shares one axis, so a moment sits at the same
+          place in every row; STANDARD gives each timeframe its own usual stretch. $ PRICE adds the price (from the finest
+          timeframe shown) and how much it moved while each colour lasted.</p>
       </section>
     </div>
 
@@ -421,11 +376,6 @@
               <button class="tg" data-o="rsi" aria-pressed="true">RSI</button>
               <button class="tg" data-o="macd" aria-pressed="false">MACD</button>
             </div>
-          </div>
-          <div class="chart-bar trade-bar" id="trade-bar" hidden>
-            <span class="k" id="trade-what"></span>
-            <button class="tg" id="trade-prev">◀ PREV TRADE</button><button class="tg" id="trade-next">NEXT TRADE ▶</button>
-            <button class="tg" id="trade-clear">CLEAR TRADES</button>
           </div>
           <canvas id="future" class="chart big" aria-label="Interactive chart: candles, volume and RSI or MACD. Scroll or pinch to zoom, drag to pan, hover for values."></canvas>
           <p class="hint chart-hint">Scroll or pinch to zoom · drag to pan · hover for a bar's values · double-click to reset. Hollow candles are simulated.</p>

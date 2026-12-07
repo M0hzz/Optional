@@ -86,8 +86,9 @@ close across VWAP with volume over 1.2x its 20-bar average and a body over half 
 + 0.5% down to VWAP, demand from VWAP down to the low - 0.5%; 5 of each kept; a close beyond breaks it), BIAS (more
 unbroken demand zones than supply: BULL, or fewer: BEAR), EMA 9 (close above or below it) and VOL. Green is bullish, red bearish, white neutral; the deeper the colour, the stronger the reading. Every time a square changes colour it goes into the alert log with that line's squares at that moment, pops up as a toast on whatever page is open, adds to the count on the tab, and can show a browser notification. Filter the log by ticker, line, indicator, colour (green, red, neutral) and period (last hour, today, 7 days); the filter is remembered, and the log keeps the last 1,000 changes. Checks run every 15 seconds while the page is open; changes that happened while it was closed are logged when you come back.
 
-**Timelapse:** SIGNALS → TIMELAPSE replays one ticker's board squares over time, one block per timeframe (1 minute to
-weekly). Each indicator is a strip of colour runs: green, white or red as the board would have shown it when each bar
+**Timelapse:** SIGNALS → TIMELAPSE replays one ticker's board squares over time, one block per indicator (VWAP,
+S&D ZONE, BIAS, EMA 9, VOL) with its timeframes stacked inside it (1 minute to weekly), so one indicator's story on
+every timeframe reads together. Each timeframe is a strip of colour runs: green, white or red as the board would have shown it when each bar
 closed (rebuilt from the bars, so it doesn't matter whether the page was open), deeper for stronger. On the right, its
 colour now and how long it has held; hover a stretch for when it started and ended. CHANGES lists every change, newest
 first, with how long the colour before it lasted. Lengths are trading time. Set a PERIOD (TODAY, 2 DAYS, 5 DAYS,
@@ -98,39 +99,6 @@ timeframe on the same axis and, on every stretch of colour, how much the price m
 percent: from the close where the indicator turned that colour to the close where it changed again, or to now. The
 change log shows the move during the colour that ended, and each indicator's name its average move while green and
 while red.
-
-**Entries:** SIGNALS → ENTRIES suggests when to enter calls or puts with one rule across three timeframes ("big
-decides, small times"). For calls (puts mirror it): 1 DIRECTION on the big timeframe, VWAP and EMA 9 green (STRICT:
-and the zones' bias not BEAR); 2 SETUP on the middle one, a dip to VWAP or into a demand zone in its last 3 closed bars,
-not inside a supply zone; 3 TRIGGER on the small one, VWAP and EMA 9 turning green together without heavy selling
-volume. Sets: SCALP (15m/5m/1m), DAY FAST (1h/5m/1m), DAY (1h/15m/5m), SWING (1d/1h/15m), SWING SLOW (1w/1d/1h), and
-CUSTOM. Each set shows where it stands now (ENTER, GET READY, WAIT, NO TRADE) and how the rule did replayed over every
-bar the app has, using only bars that had closed at each moment: each entry a trade with your GO rules (target, stop,
-15:45 for day trades; out early if the middle timeframe's VWAP turns against you), one contract's dollars being the
-stock's move x delta x 100 (no spread or decay). It lists every entry, wins by hour of the day, and compares the win
-rate with a coin-flip entry (stop / (target + stop): about 44% for +$50 / -$40). With ALERT ME on it pops up when a set
-says ENTER. History is as long as the small timeframe's bars reach (1-minute: 5 days), so small samples say so.
-
-**Winners:** SIGNALS → WINNERS tries every past bar as a call entry and a put entry (5- or 15-minute bars for day
-trades, hourly for swings) and keeps the ones where an at-the-money option (2, 7 or 30 days, priced by Black-Scholes at
-the stock's realized volatility; no free history of real option prices) would have gained +10% (or 20%, 50%) before
-losing 10% (or 20%, or no stop) and before the time ran out. Each winner shows every indicator on every timeframe at
-that moment, and TIMELAPSE opens that day with the entry marked. Because winners picked afterwards always look good, it
-also shows how often each indicator state was followed by a win compared with entering at any moment, and finds the best
-two-signal pictures on the first 70% of the history and tests them on the last 30%: HELD UP or FADED.
-
-**From winners:** the first card on ENTRIES lets the winners dictate the entry. Each indicator state on each timeframe
-gets a weight from how much more (or less) often it came before a winner than any moment did (shrunk when seen only a
-few times; timeframes whose bars don't reach back as far as the entry bars are left out). The picture now becomes a
-chance of a winner for calls and puts: ENTER at 10 points above any moment's rate, GET READY at 5. Its test learns on
-the first 70% of the history and picks entries on the last 30%: PASSED THE TEST (with how many picks), TOO FEW PICKS TO
-TELL, or FAILED THE TEST.
-
-**Entries on charts:** SHOW ON … CHART under any set on ENTRIES opens that ticker's tab and draws its trades on the
-tab's own chart, switched to the set's trigger timeframe (FROM WINNERS: its picks on history it never saw): ▲ call
-entry, ▼ put entry, ● exit (green gain, red loss) with the result, dotted take-profit and stop while open. Clicking a
-trade in a list opens the chart centred on it; PREV / NEXT TRADE step through them, CLEAR TRADES removes them. A tab
-with no contract picked shows just its chart. TAKE PROFIT and STOP LOSS switch those exits off for every set.
 
 **1-minute bars** are a timeframe everywhere the others are (tab charts, the home monitor, the signal board, the
 timelapse), covering the last 5 trading days.

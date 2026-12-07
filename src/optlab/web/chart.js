@@ -33,8 +33,7 @@ export class PriceChart {
   }
 
   // m: {bars, histLen, futureBars, closes, ind, overlays, osc, levels, strike, breakeven, band, story, roll,
-  //     simBars, simVol, lever, markers, defaultBars, trades}
-  //   trades (from SIGNALS → ENTRIES): [{i, j (bar indexes), side, entry, exit, label, good, tp, sl, focus}]
+  //     simBars, simVol, lever, markers, defaultBars}
   setModel(m, view) {
     const prevLast = this.m ? this.lastSlot() : null;
     this.m = m;
@@ -271,33 +270,6 @@ export class PriceChart {
       else { g.moveTo(px, py + 16); g.lineTo(px - 6, py + 7); g.lineTo(px + 6, py + 7); }
       g.closePath(); g.fill();
     }
-    // trades: ▲ call / ▼ put at the entry, ● at the exit (green gain, red loss) with the result, the take-profit and
-    // stop dotted while open; results labelled where there's room, and always on the one in focus
-    let lastLabel = -Infinity;
-    for (const t of m.trades || []) {
-      const si = this._slot(t.i), sj = this._slot(t.j);
-      if (!visible(si) && !visible(sj)) continue;
-      const xi = X(si), xj = X(sj), col = t.good ? C.up : C.down, big = !!t.focus;
-      for (const [p, c] of [[t.tp, "rgba(38,208,124,0.7)"], [t.sl, "rgba(255,77,109,0.7)"]]) {
-        if (p == null) continue;
-        g.strokeStyle = c; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(xi, Y(p)); g.lineTo(xj, Y(p)); g.stroke(); g.setLineDash([]);
-      }
-      g.strokeStyle = col; g.lineWidth = big ? 2.2 : 1.3; g.setLineDash([5, 3]);
-      g.beginPath(); g.moveTo(xi, Y(t.entry)); g.lineTo(xj, Y(t.exit)); g.stroke(); g.setLineDash([]); g.lineWidth = 1;
-      const s = big ? 8 : 6, ye = Y(t.entry);
-      g.fillStyle = t.side > 0 ? C.up : C.down; g.strokeStyle = C.bg; g.lineWidth = 1.5;
-      g.beginPath();
-      if (t.side > 0) { g.moveTo(xi, ye - s); g.lineTo(xi - s, ye + s); g.lineTo(xi + s, ye + s); }
-      else { g.moveTo(xi, ye + s); g.lineTo(xi - s, ye - s); g.lineTo(xi + s, ye - s); }
-      g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = col; g.beginPath(); g.arc(xj, Y(t.exit), big ? 6 : 4.5, 0, Math.PI * 2); g.fill(); g.stroke(); g.lineWidth = 1;
-      if (t.label && (big || xj - lastLabel > 70)) {
-        g.font = big ? "bold 12px ui-monospace, Menlo, Consolas, monospace" : FONT;
-        g.fillStyle = col; g.fillText(t.label, xj + 8, Y(t.exit) - 8);
-        g.font = FONT;
-        lastLabel = xj;
-      }
-    }
     if (m.lever && visible(m.lever.s)) {
       g.fillStyle = C.text; g.shadowColor = C.text; g.shadowBlur = 12;
       g.beginPath(); g.arc(X(m.lever.s), Y(m.lever.p), 5, 0, Math.PI * 2); g.fill(); g.shadowBlur = 0;
@@ -465,10 +437,6 @@ export class PriceChart {
       add("MACD H", ind.macd.hist[s], 3);
     }
     for (const e of m.markers) if (e.i === s) rows.push(["▶", e.label]);
-    for (const t of m.trades || []) {
-      if (t.i === s) rows.push([t.side > 0 ? "▲ CALL" : "▼ PUT", `in at ${t.entry.toFixed(2)}`]);
-      if (t.j === s) rows.push(["● EXIT", `${t.exit.toFixed(2)} · ${t.label}${t.how ? ` · ${t.how}` : ""}`]);
-    }
     // box
     g.font = FONT;
     const lw = Math.max(...rows.map((r) => g.measureText(r[0]).width), 0) + 10;
