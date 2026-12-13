@@ -158,6 +158,23 @@ keeps only 5 days of 1-minute and 10 of 5-minute candles, so they compare with f
 built for, and the hover text says how many. The live board's VOL and the timelapse's now use the same formula (the
 median of the time slot on earlier days intraday, the average of the 20 bars before on daily and weekly).
 
+**After a change.** Below the strips, AFTER A CHANGE measures what the price did after each square turned green or
+red, traded the way you could have traded it live: in at the next candle's open, long on green and short on red,
+0.02% taken off for costs, out 3, 6 or 12 candles later (CANDLES). Each row reads like "5 MIN VWAP → GREEN: +0.08% vs
++0.03% normal · n=42", with the best and worst move along the way. Normal is the same trade from every candle in the
+stretch, so a change only counts if it beats just being in the market then. A green edge marks a difference bigger than
+chance (two standard errors), a red edge one that does worse. Each change is also graded the way SCORES grades a signal
+(a 1 ATR target and stop, 20 candles; both in one candle counts as the stop), against every candle. Numbers from fewer
+than 30 changes are grey. Changes during warm-up don't count. ALL MONITOR TICKERS pools every ticker in the monitor; n is
+always shown. OVER picks every candle on hand or only the linked period.
+
+With two or more timeframes chosen, each indicator gets an **ALIGNED** strip: green where every chosen timeframe is
+green, red where every one is red, white otherwise, timed on the finest timeframe's candles (a coarser candle counts
+once it has closed, never while it's forming). The ALL ALIGNED rows run the same test on the moments they all come into
+line. CHANGE SPREADS TO says how often a change on the finest timeframe reaches each coarser one before the fine one
+changes back, and the median time it takes. SAME COLOUR shows, for every pair of squares, how often they show the same
+colour: VWAP, EMA 9 and S-VWAP agreeing 70–80% of the time means they're mostly one signal, not three.
+
 **Candles are kept.** Every intraday candle optlab fetches (1, 5, 15 and 30 minutes, hourly) is saved in a SQLite
 file, `candles.db`, next to the other stores, so history keeps growing past Yahoo's window (5 days of 1-minute
 candles, 10 of 5-minute, a month of 15- and 30-minute). A candle seen again replaces the saved copy, so one saved

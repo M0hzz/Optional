@@ -714,3 +714,17 @@ button.fresh { font: inherit; font-size: 10px; background: transparent; cursor: 
 .ov-line { margin: 3px 0 0; font-size: 12px; color: var(--ink); }
 .ov-foot { margin: 6px 0 0; font-size: 11px; color: var(--dim); }
 .sc-sub { font-size: 11px; letter-spacing: 0.1em; color: var(--dim); margin: 10px 0 4px; }
+/* timelapse: after a change */
+.fs-table { width: 100%; border-collapse: collapse; margin: 8px 0 14px; font-size: 12px; }
+.fs-table th, .fs-table td { padding: 4px 8px; border-top: 1px dashed var(--grid); text-align: left; vertical-align: top; }
+.fs-table tr:first-child th { font-size: 10px; letter-spacing: 0.08em; color: var(--cyan); border-top: 0; }
+.fs-table th { font-size: 11px; color: var(--dim); white-space: nowrap; font-weight: 600; }
+.fs-side small { display: block; font-size: 10px; color: var(--dim); }
+.fs-dim { color: var(--dim); } .fs-n { color: var(--amber); font-size: 11px; }
+.fs-low, .fs-low b, .fs-low .fs-n { color: #5b6690 !important; }
+.fs-beat { box-shadow: inset 2px 0 0 var(--lime); } .fs-lag { box-shadow: inset 2px 0 0 var(--red); }
+.fs-al th { color: var(--ink); }
+.fs-small td { white-space: nowrap; }
+.fs-agree td { text-align: center; }
+.fs-heat { background: rgba(0, 229, 255, calc(var(--p) * var(--p) * 0.45)); }
+@media (max-width: 720px) { .fs-table { display: block; overflow-x: auto; } }

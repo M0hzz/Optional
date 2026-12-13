@@ -2,6 +2,8 @@
 // of colour runs (green, white, red; deeper = stronger), with how long its current colour has lasted, and below it a
 // log of every change: when, which way, and how long the colour before it had lasted.
 import * as TL from "./timelapse.js";
+import * as F from "./flipstats.js";
+import * as FS from "./flipstatsui.js";
 
 const KEY = "optlab-sim-timelapse-v1";
 const TFS = ["1m", "5m", "15m", "30m", "1h", "1d", "1w"];
@@ -42,6 +44,7 @@ export function createTimelapse(app) {
   try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { /* defaults */ }
   cfg.tfs = cfg.tfs.filter((t) => TFS.includes(t));
   cfg.link ||= { on: false, from: "", to: "" };
+  cfg.fs = { h: 6, scope: "one", span: "all", ...(cfg.fs || {}) };
   // The period's trading days: weekdays from FROM to TO, less the ones the market was closed (a weekday inside the
   // bars' reach with no bar on any timeframe: a holiday).
   const linkedDays = () => {
@@ -71,6 +74,49 @@ export function createTimelapse(app) {
   let busy = false;
 
   const symbols = () => app.symbols();
+  let fsNote = "", fsMemo = { key: null, res: null, running: false };
+  // A ticker's chosen timeframes with their colours on every candle (after warm-up), finest first.
+  const feeds = (sym) => TFS.filter((tf) => cfg.tfs.includes(tf)).map((tf) => {
+    const d = data.get(`${sym}|${tf}`);
+    if (!d?.bars?.length || d.bars.length < 30) return null;
+    d.tlAll ||= TL.timeline(d.bars, tf, d.bars.length);
+    d.series ||= F.series(d.bars, tf, d.tlAll);
+    return { tf, bars: d.bars, series: d.series, at: d.at };
+  }).filter(Boolean);
+  // The pooled numbers take a while over many tickers: worked out a ticker at a time, without freezing the page, and
+  // kept until the data, the timeframes or the period change.
+  function flipStats(days) {
+    const syms = cfg.fs.scope === "all" ? symbols() : [cfg.sym];
+    const key = JSON.stringify([syms, cfg.tfs, days?.[0], days?.at(-1), syms.map((s) => cfg.tfs.map((tf) => data.get(`${s}|${tf}`)?.at))]);
+    if (fsMemo.key !== key && !fsMemo.running) {
+      fsMemo = { key, res: fsMemo.res, running: true };
+      (async () => {
+        const out = FS.fresh();
+        for (const sym of syms) { await new Promise((r) => setTimeout(r, 0)); FS.compute([sym], feeds, days, out); }
+        fsMemo = { key, res: out, running: false };
+        render();
+      })();
+    }
+    return fsMemo.res;
+  }
+  // ALL ALIGNED: the indicator's colour where every chosen timeframe agrees, on the finest one's candles, as runs.
+  function alignedRuns(k) {
+    const fs = feeds(cfg.sym);
+    if (fs.length < 2) return null;
+    const s = F.aligned(fs, k), bars = fs[0].bars, runs = [];
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] == null) continue;
+      const last = runs.at(-1);
+      if (last && last.state === s[i] && last.i1 === i - 1) { last.i1 = i; last.to = bars[i].d; }
+      else runs.push({ state: s[i], i0: i, i1: i, from: bars[i].d, to: bars[i].d, peak: 0.7, text: "every chosen timeframe" });
+    }
+    for (const r of runs) {
+      r.ongoing = r.i1 === bars.length - 1;
+      r.p0 = bars[r.i0].c; r.p1 = bars[Math.min(r.i1 + 1, bars.length - 1)].c;
+      r.move = r.p1 - r.p0; r.pct = r.p0 ? (100 * r.move) / r.p0 : 0;
+    }
+    return { tf: fs[0].tf, bars, runs };
+  }
   const visible = () => app.onTimelapse();
 
   async function refresh() {
@@ -79,15 +125,22 @@ export function createTimelapse(app) {
     if (!cfg.sym || !syms.includes(cfg.sym)) cfg.sym = syms[0] || null;
     if (!cfg.sym) return render();
     busy = true;
-    const now = Date.now();
-    await Promise.all(cfg.tfs.map(async (tf) => {
-      const k = `${cfg.sym}|${tf}`, d = data.get(k);
-      if (d && now - d.at < (TF_MIN[tf] ? 30000 : 600000)) return;
+    const load = async (sym, tf, every) => {
+      const k = `${sym}|${tf}`, d = data.get(k);
+      if (d && Date.now() - d.at < every) return;
       try {
-        const r = await api(`/api/bars/${encodeURIComponent(cfg.sym)}?tf=${tf}${HISTORY[tf] ? `&days=${HISTORY[tf]}` : ""}`);
+        const r = await api(`/api/bars/${encodeURIComponent(sym)}?tf=${tf}${HISTORY[tf] ? `&days=${HISTORY[tf]}` : ""}`);
         data.set(k, { bars: r.bars, at: Date.now(), tl: TL.timeline(r.bars, tf) });
       } catch (e) { data.set(k, { ...(d || {}), at: Date.now(), err: e.message }); }
-    }));
+    };
+    await Promise.all(cfg.tfs.map((tf) => load(cfg.sym, tf, TF_MIN[tf] ? 30000 : 600000)));
+    if (cfg.fs.scope === "all") {                 // the others for the pooled numbers: refreshed less often, one at a time
+      for (const sym of syms.filter((x) => x !== cfg.sym)) {
+        fsNote = `loading ${sym}…`;
+        await Promise.all(cfg.tfs.map((tf) => load(sym, tf, TF_MIN[tf] ? 300000 : 1800000)));
+      }
+      fsNote = "";
+    }
     busy = false;
     render();
   }
@@ -207,6 +260,25 @@ export function createTimelapse(app) {
       }
       indicatorRow(grid, k, label, c.runs[k] || [], c.place, c.tf, c.stats, c.endWords, TF_NAME[c.tf], c.range, wm);
     }
+    const al = alignedRuns(k), fineCut = al && cuts.find((c) => c.tf === al.tf && c.d);
+    if (fineCut) {
+      let list = al.runs, place;
+      if (days) {
+        list = list.map((r) => {
+          let x0 = null, x1 = null;
+          for (let i = r.i0; i <= r.i1; i++) { const p = TL.placeBar(al.bars[i].d, al.tf, days); if (!p) continue; x0 ??= p[0]; x1 = p[1]; }
+          return x0 == null ? null : { ...r, x0, x1 };
+        }).filter(Boolean);
+        place = (r) => [r.x0, r.x1 - r.x0];
+      } else {
+        const { start, end } = fineCut.d.tl, span = end - start + 1;
+        list = list.filter((r) => r.i1 >= start).map((r) => ({ ...r, i0: Math.max(r.i0, start) }));
+        place = (r) => [(r.i0 - start) / span, (r.i1 - r.i0 + 1) / span];
+      }
+      const n = cuts.filter((c) => c.d).length;
+      indicatorRow(grid, k, label, list, place, al.tf, null, (lab, r) => `${lab}: all ${n} timeframes ${WORD[r.state].toLowerCase()} from ${closeLabel(r.from, al.tf)} to ${closeLabel(r.to, al.tf)}`
+        + (r.state === 0 ? " (white: they don't all agree)" : ""), "ALIGNED", `green when every chosen timeframe is green, red when every one is red, white otherwise; on ${TF_NAME[al.tf].toLowerCase()} candles`);
+    }
     if (days) {
       grid.append(el("span"));
       const axis = el("div", "tl-axis"), every = days.length > 15 ? 5 : 1;
@@ -283,7 +355,16 @@ export function createTimelapse(app) {
     const days = linkedDays();
     if (days && !days.length) { $("tl-blocks").replaceChildren(el("p", "hint", "No trading days in this period.")); return; }
     const cuts = cutsFor(days);
-    $("tl-blocks").replaceChildren(...TL.KEYS.map(([k, label]) => indicatorBlock(k, label, cuts, days)));
+    const blocks = TL.KEYS.map(([k, label]) => indicatorBlock(k, label, cuts, days));
+    const over = cfg.fs.span === "period" && days ? days : null;
+    const res = flipStats(over);
+    const period = over ? `${shortDay(over[0])} → ${shortDay(over.at(-1))}` : "all the history on hand";
+    const panel = res ? FS.statsPanel(res, { h: cfg.fs.h, scope: cfg.fs.scope, nSyms: syms.length, period, span: cfg.fs.span, linked: !!days,
+      onSpan: (x) => { if (x === "period" && !days) return; cfg.fs.span = x; save(); render(); },
+      loading: fsNote || (fsMemo.running ? "measuring…" : ""),
+      onH: (h) => { cfg.fs.h = h; save(); render(); },
+      onScope: (sc) => { cfg.fs.scope = sc; save(); render(); refresh(); } }) : el("p", "hint", "Measuring what happened after each change…");
+    $("tl-blocks").replaceChildren(...blocks, panel);
   }
 
   $("tl-price").addEventListener("click", () => { cfg.price = !cfg.price; save(); render(); });
