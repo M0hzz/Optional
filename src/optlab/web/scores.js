@@ -10,6 +10,9 @@ import * as B from "./board.js";
 const LEVEL_LABEL = {
   support_test: "TESTING SUPPORT", resistance_test: "TESTING RESISTANCE", support_broke: "SUPPORT BROKE",
   resistance_broke: "RESISTANCE BROKE", support_bounce: "SUPPORT BOUNCE", resistance_failed: "FAILED BREAK UP",
+  // good setups (setup.js): the same events once they pass the pickier rules, on rows of their own
+  good_support_bounce: "GOOD · BOUNCE OFF SUPPORT", good_resistance_failed: "GOOD · FAILED BREAK UP",
+  good_resistance_broke: "GOOD · BREAKOUT", good_support_broke: "GOOD · BREAKDOWN",
 };
 const TF_LABEL = { "1m": "1 MIN", "5m": "5 MIN", "15m": "15 MIN", "30m": "30 MIN", "1h": "HOUR", "1d": "DAY", "1w": "WEEK", all: "ALL" };
 const TF_ORDER = ["all", "1m", "5m", "15m", "30m", "1h", "1d", "1w"];
@@ -30,20 +33,23 @@ export function levelDir(kind, chance) {
 }
 
 // A logged signal (signals.js) as the server takes it, or null when it can't be graded (no price or ATR).
-export function scoreSignal(e, { price, atr, changePct = null, rvol = null, level = null } = {}) {
+export function scoreSignal(e, { price, atr, changePct = null, rvol = null, level = null, mood = null, setup = null } = {}) {
   if (!(price > 0) || !(atr > 0) || atr >= price) return null;
-  const isLevel = e.key === "level";
-  const dir = isLevel ? levelDir(e.kind, e.chance) : Math.sign(e.to || 0);
+  const isLevel = e.key === "level" || e.key === "good";
+  const dir = e.key === "good" ? Math.sign(e.to || 0) : isLevel ? levelDir(e.kind, e.chance) : Math.sign(e.to || 0);
   if (!isLevel && !dir) return null;            // a square turning neutral says nothing to grade
   const round = (x, n = 2) => (x == null || !Number.isFinite(x) ? null : +x.toFixed(n));
   const context = { chg: round(changePct), rvol: round(rvol) };
-  if (isLevel) Object.assign(context, { level: e.level, chance: e.chance, shared: e.shared || [], confirmed: !!e.confirmed });
+  if (mood) context.mood = mood;
+  if (setup || e.setup) context.setup = setup || e.setup;
+  if (e.key === "good") context.level = e.level;
+  else if (isLevel) Object.assign(context, { level: e.level, chance: e.chance, shared: e.shared || [], confirmed: !!e.confirmed });
   else {
     Object.assign(context, { row: e.row, s: round(e.s) });
     if (level) context.lv = { kind: level.event?.kind ?? null, at: round(level.event?.level), chance: level.odds?.chance ?? null,
                               htf: level.htf?.bias ?? null, ltf: level.ltf?.bias ?? null };
   }
-  return { t: e.t, sym: e.sym, tf: e.tf, key: isLevel ? e.kind.replace("-", "_") : e.key,
+  return { t: e.t, sym: e.sym, tf: e.tf, key: isLevel ? `${e.key === "good" ? "good_" : ""}${e.kind.replace("-", "_")}` : e.key,
            word: isLevel ? e.word : e.to > 0 ? "GREEN" : "RED", dir, entry: +price.toFixed(4), atr: +atr.toFixed(4), context };
 }
 

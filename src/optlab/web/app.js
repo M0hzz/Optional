@@ -11,6 +11,7 @@ import * as DH from "./datahealth.js";
 import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
 import { createScores } from "./scores.js";
+import { createSetups } from "./setup.js";
 import * as DC from "./decide.js";
 import { sessionVWAP, todRVOL, volumeProfile, computeBoard, readBoard, withPrice, extendBars, boardEvents } from "./board.js";
 import * as SC from "./scan.js";
@@ -718,18 +719,19 @@ function renderTab() {
 
 // ---------------------------------------------------------------- the level read (levelread.js)
 // What price is doing at the 30m-1h support and resistance, on the tab: above the TREND cards and in the deck.
-let levelFeed = null, levelBusy = false;
+let levelFeed = null, levelBusy = false, setups = null;
 function renderLevelRead() {
   if (view !== "tab" || !st?.sym || !levelFeed) return;
   const r = levelFeed.read(st.sym, st.spot, { tf: st.tf, n: LV.rangeBars(st.tf, st.range) }), err = levelFeed.error(st.sym);
-  for (const id of ["lr-pick", "lr-deck"]) $(id)?.replaceChildren(levelCard(r, { error: err, compact: id === "lr-deck" }));
+  const su = r && setups ? setups.of(st.sym, r) : null, mood = setups?.mood() ?? null;
+  for (const id of ["lr-pick", "lr-deck"]) $(id)?.replaceChildren(levelCard(r, { error: err, compact: id === "lr-deck", setup: r ? su : undefined, mood }));
   if (!r && !err) pollLevelRead();      // a tab just opened: fetch now rather than at the next 20 s tick
 }
 async function pollLevelRead() {
   if (levelBusy || document.hidden || view !== "tab" || !st?.sym || !levelFeed) return;
   levelBusy = true;
   const t = st;
-  try { await levelFeed.refresh([t.sym], t.tf === "1w" || t.overlays.wlv ? ["1w"] : []); } finally { levelBusy = false; }
+  try { await Promise.all([levelFeed.refresh([t.sym], t.tf === "1w" || t.overlays.wlv ? ["1w"] : []), setups?.refresh().catch(() => {})]); } finally { levelBusy = false; }
   if (t !== st) return;
   renderLevelRead();
   if (!$("deck").hidden) { renderLevelChips(); drawChart(chartSeries()); }     // the shared levels' stars, long-term levels
@@ -1636,8 +1638,13 @@ home = createHome({
                         verdict: readBoard(barsNow(st))?.verdict.value }),
 });
 levelFeed = createLevelFeed(api);
+setups = createSetups({
+  api, levels: levelFeed, clock: () => DC.marketClock(), earningsOf: (s) => earnings.get(s),
+  rvolOf: (s) => { const p = volRead(s)?.pace; return p && p.label !== "last session" ? p.rvol ?? null : null; },
+  staleOf: (s) => !!live.get(s)?.stale,
+});
 signals = createSignals({
-  $, api, put, levels: levelFeed, tone, openSymbol, showSignals, onSignals: () => view === "signals", volRead,
+  $, api, put, levels: levelFeed, setups, tone, openSymbol, showSignals, onSignals: () => view === "signals", volRead,
   volProfile: (s) => volume.profile(s, DC.marketClock()), clock: () => DC.marketClock(),
   tabSymbols: () => tabs.filter((t) => t.sym).map((t) => ({ sym: t.sym, position: !!t.pick })),
   monitorSymbols: () => home.symbols(),

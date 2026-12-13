@@ -45,7 +45,41 @@ export function levelCard(r, opts = {}) {
     card.append(ul);
   }
   if (e?.others?.length && !opts.compact) card.append(el("p", "lr-more", `Also: ${e.others.map((o) => `${o.word.toLowerCase()} ${o.level.toFixed(2)}`).join(" · ")}`));
+  if (opts.setup !== undefined) card.append(setupBlock(opts.setup, opts.mood, opts));
   return card;
+}
+
+const STATE = { developing: "DEVELOPING", confirmed: "CONFIRMED", invalidated: "INVALIDATED", stale: "STALE" };
+
+// The market's mood as a chip: "MARKET CHOPPY", with what it rests on in its title.
+export function moodChip(m) {
+  const c = el("span", `mood ${m ? m.word.replace(/ /g, "-") : "unknown"}`, `MARKET ${m ? m.word.toUpperCase() : "MOOD …"}`);
+  if (m) c.title = [m.panicky ? `Panicky: ${m.why}` : null, m.er != null ? `SPY's last session on 30-min candles: efficiency ${m.er} (1 = a straight line, under 0.15 choppy, 0.35 and over trending)` : null,
+                    m.vix != null ? `VIX ${m.vix.toFixed(1)}${m.vixChg != null ? ` (${m.vixChg >= 0 ? "+" : ""}${m.vixChg.toFixed(1)}% today)` : ""}` : null].filter(Boolean).join(". ");
+  return c;
+}
+
+// The setup (setup.js): the verdict, its state, and what's for and against it.
+export function setupBlock(s, mood, opts = {}) {
+  const box = el("div", `su ${s?.good ? "su-good" : "su-none"}`);
+  const head = el("div", "su-head");
+  head.append(el("b", "su-verdict", s ? s.verdict : "NO GOOD SETUP RIGHT NOW"));
+  if (s?.name && !s.good) head.append(el("span", `su-name ${s.dir > 0 ? "up" : s.dir < 0 ? "down" : ""}`, `${s.name}${s.dir ? (s.dir > 0 ? " ▲" : " ▼") : ""}`));
+  if (s?.state) { const st = el("span", `su-state ${s.state}`, STATE[s.state]); st.title = s.stateWhy || ""; head.append(st); }
+  if (s?.pros.length || s?.cons.length) head.append(el("span", "su-count", `${s.pros.length} FOR · ${s.cons.length} AGAINST`));
+  head.append(moodChip(mood));
+  box.append(head);
+  if (s && !s.good) box.append(el("p", "su-reason", s.reason));
+  if (s?.replaced) box.append(el("p", "su-prev", s.replaced));
+  if (s?.previous) box.append(el("p", "su-prev", `${s.previous.name} at ${s.previous.level.toFixed(2)}: INVALIDATED. ${s.previous.why}`));
+  if (s && (s.pros.length || s.cons.length)) {
+    const ul = el("ul", "su-why");
+    for (const t of s.pros) { const li = el("li", "pro"); li.append(el("i", "", "+ FOR"), el("span", "", t)); ul.append(li); }
+    for (const t of s.cons) { const li = el("li", "con"); li.append(el("i", "", "− AGAINST"), el("span", "", t)); ul.append(li); }
+    if (opts.compact) ul.classList.add("compact");
+    box.append(ul);
+  }
+  return box;
 }
 
 function chip(label, bias, title) {

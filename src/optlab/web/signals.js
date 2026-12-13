@@ -32,7 +32,7 @@ const INTRADAY = new Set(["1m", "5m", "15m", "30m", "1h"]);
 const WORD = { 1: "GREEN", "-1": "RED", 0: "NEUTRAL" };
 // a square's name (entries logged under squares no longer on the board keep their old key)
 const OLD = { trend: "TREND", short: "EMA 9/21", medium: "SMA 50", long: "SMA 200" };
-const labelOf = (k) => k === "level" ? "LEVELS" : B.BOARD.find(([x]) => x === k)?.[1] ?? `${OLD[k] || String(k).toUpperCase()} (old)`;
+const labelOf = (k) => k === "level" ? "LEVELS" : k === "good" ? "GOOD SETUPS" : B.BOARD.find(([x]) => x === k)?.[1] ?? `${OLD[k] || String(k).toUpperCase()} (old)`;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } };
@@ -43,12 +43,12 @@ const COLOUR = { 1: "g", "-1": "r", 0: "w" };
 export function filterLog(log, f, now = Date.now()) {
   const since = f.when === "today" ? new Date(now).setHours(0, 0, 0, 0) : now - (PERIODS[f.when]?.[1] ?? Infinity);
   return log.filter((e) => (!f.syms.length || f.syms.includes(e.sym)) && (!f.tfs.length || f.tfs.includes(e.tf))
-    && (!f.keys.length || f.keys.includes(e.key)) && (e.key === "level" || f.turned.includes(COLOUR[e.to])) && e.t >= since);
+    && (!f.keys.length || f.keys.includes(e.key)) && (e.key === "level" || e.key === "good" || f.turned.includes(COLOUR[e.to])) && e.t >= since);
 }
 
 export function createSignals(app) {
   const { $, api } = app;
-  let cfg = { levelTf: "1h", rows: ["1d", "1w"], tabs: true, monitor: false, positionsOnly: false, notify: false, neutral: false, ...load(CFG_KEY, {}) };
+  let cfg = { alerts: "good", levelTf: "1h", rows: ["1d", "1w"], tabs: true, monitor: false, positionsOnly: false, notify: false, neutral: false, ...load(CFG_KEY, {}) };
   cfg.rows = cfg.rows.filter((t) => TFS.includes(t));
   if (!cfg.rows.length) cfg.rows = ["1d", "1w"];
   let log = load(LOG_KEY, []);
@@ -104,7 +104,7 @@ export function createSignals(app) {
             .then((b) => data.set(key, { bars: b.bars, at: Date.now() }))
             .catch((e) => data.set(key, { ...(d || {}), at: Date.now(), err: e.message })));
         }
-        await Promise.all([...jobs, app.levels?.refresh(syms).catch(() => {})]);
+        await Promise.all([...jobs, app.levels?.refresh(syms).catch(() => {}), app.setups?.refresh().catch(() => {})]);
         diff(syms);
       }
     } finally { busy = false; }
@@ -155,13 +155,25 @@ export function createSignals(app) {
       }
       states[id] = now;
       firstLook.add(id);
+      // a good setup (setup.js) appearing: its own line, and the only alerts when ALERTS is on GOOD SETUPS ONLY
+      const su = setupOf(sym), gid = `${sym}|good|${cfg.levelTf}`, gprev = states[gid];
+      const gnow = su?.good ? `${su.kind}@${su.level.toFixed(2)}` : "none";
+      if (gprev !== undefined && gprev !== gnow && su?.good) {
+        fresh.push({ t: Date.now(), sym, tf: cfg.levelTf, key: "good", kind: su.kind, level: su.level, word: su.name, from: 0, to: su.dir,
+                     s: su.dir * 0.9, text: [...su.pros.map((x) => `+ ${x}`), ...su.cons.map((x) => `− ${x}`)].join(" · "),
+                     setup: { pros: su.pros.length, cons: su.cons.length, mood: app.setups?.mood()?.word ?? null },
+                     late: !firstLook.has(gid), row: {} });
+        changed.add(gid);
+      }
+      states[gid] = gnow;
+      firstLook.add(gid);
     }
     store(STATE_KEY, states);
     justChanged = changed;
     if (!fresh.length) return;
     keepScore(fresh);
     log = [...fresh.reverse(), ...log].slice(0, MAX_LOG);
-    const shown = fresh.filter((e) => cfg.neutral || e.to !== 0 || e.key === "level");
+    const shown = fresh.filter((e) => (cfg.alerts === "good" ? e.key === "good" : cfg.neutral || e.to !== 0 || e.key === "level" || e.key === "good"));
     if (!app.onSignals()) unread += shown.length;
     saveLog();
     toast(shown);
@@ -175,19 +187,24 @@ export function createSignals(app) {
     for (const e of fresh) {
       if (e.late) continue;
       const q = quotes.get(e.sym);
-      const bars = e.key === "level" ? app.levels?.barsOf(e.sym, e.tf) : data.get(`${e.sym}|${e.tf}`)?.bars;
-      const r = e.key === "level" ? null : levelOf(e.sym);
+      const isLv = e.key === "level" || e.key === "good";
+      const bars = isLv ? app.levels?.barsOf(e.sym, e.tf) : data.get(`${e.sym}|${e.tf}`)?.bars;
+      const r = isLv ? null : levelOf(e.sym), su = e.key === "level" ? setupOf(e.sym) : null;
       const s = scoreSignal(e, { price: q?.price ?? bars?.at(-1)?.c, atr: bars?.length ? atr(bars) : 0,
-                                 changePct: q?.change_pct, rvol: app.volRead(e.sym)?.pace?.rvol, level: r });
+                                 changePct: q?.change_pct, rvol: app.volRead(e.sym)?.pace?.rvol, level: r,
+                                 mood: app.setups?.mood()?.word ?? null,
+                                 setup: e.setup || (su ? { state: su.state, good: su.good, pros: su.pros.length, cons: su.cons.length } : null) });
       if (s) out.push(s);
     }
     if (out.length && app.put) app.put("/api/scores/signals", { signals: out.slice(0, 50) }).catch(() => {});
   }
 
+  const setupOf = (sym) => app.setups?.of(sym, levelOf(sym)) ?? null;
   const levelOf = (sym) => app.levels?.read(sym, quotes.get(sym)?.price, { tf: cfg.levelTf }) ?? null;
   // what a level entry says in one line: "TESTING SUPPORT 512.40 · 62% break"
   const levelLine = (e) => `${e.word} ${e.level.toFixed(2)}${e.shared?.length ? ` ★ shared ${e.shared.join("·")}` : ""}${e.chance != null && e.kind.endsWith("test") ? ` · ${e.chance}% chance it breaks` : ""}${e.kind.endsWith("broke") ? (e.confirmed ? " · confirmed 1h" : " · 30m only") : ""}`;
-  const lineOf = (e) => (e.key === "level" ? levelLine(e) : `${labelOf(e.key)} turned ${WORD[e.to]}`);
+  const goodLine = (e) => `GOOD SETUP: ${e.word} ${e.to > 0 ? "▲" : "▼"} at ${e.level.toFixed(2)}`;
+  const lineOf = (e) => (e.key === "level" ? levelLine(e) : e.key === "good" ? goodLine(e) : `${labelOf(e.key)} turned ${WORD[e.to]}`);
   const tag = (e) => { const s = el("span", `sq lv ${e.to > 0 ? "g" : e.to < 0 ? "r" : "w"}`); s.style.setProperty("--a", "0.9"); s.append(el("i", "", e.to > 0 ? "▲" : e.to < 0 ? "▼" : "◆")); return s; };
 
   // ------------------------------------------------------------ squares
@@ -218,6 +235,7 @@ export function createSignals(app) {
   function renderBoard() {
     const list = symbols(), box = $("sb-board");
     $("sb-empty").hidden = list.length > 0;
+    renderPicks(list);
     if (!list.length) { box.replaceChildren(); return; }
     const table = el("table", "sb");
     table.append(header());
@@ -249,12 +267,29 @@ export function createSignals(app) {
       if (app.levels) {
         const tr = el("tr", "sb-lr"), td = el("td", "lr-cell");
         td.colSpan = B.BOARD.length + 2;
-        td.append(levelCard(levelOf(sym), { compact: true, error: app.levels.error(sym) }));
+        td.append(levelCard(levelOf(sym), { compact: true, error: app.levels.error(sym), setup: app.setups ? setupOf(sym) : undefined, mood: app.setups?.mood() }));
         tr.append(td);
         table.append(tr);
       }
     }
     box.replaceChildren(table);
+  }
+
+  // One line above the board: the good setups right now, or that there are none (doing nothing is fine).
+  function renderPicks(list) {
+    const box = $("sb-picks");
+    if (!box) return;
+    if (!app.setups || !list.length) { box.replaceChildren(); return; }
+    const picks = list.map(({ sym }) => [sym, setupOf(sym)]).filter(([, s]) => s?.good);
+    const items = [el("span", "k", "GOOD SETUPS NOW")];
+    for (const [sym, s] of picks) {
+      const b = el("button", "sb-pick", `${sym} · ${s.name} ${s.dir > 0 ? "▲" : "▼"} ${s.level.toFixed(2)}`);
+      b.title = `${s.pros.length} reasons for, ${s.cons.length} against. Open its tab`;
+      b.addEventListener("click", () => app.openSymbol(sym));
+      items.push(b);
+    }
+    if (!picks.length) items.push(el("span", "none", `None of ${list.length} right now. Doing nothing is fine.`));
+    box.replaceChildren(...items);
   }
 
   // The filter chips: tickers and lines that appear in the log, every indicator, the colours and the period.
@@ -281,7 +316,7 @@ export function createSignals(app) {
         (v) => (v === "*" ? all("syms")() : (filter.syms = toggleIn(filter.syms, v)))),
       group("LINE", [["*", "ALL"], ...tfs.map((t) => [t, ROW_LABEL[t]])], (v) => (v === "*" ? !filter.tfs.length : filter.tfs.includes(v)),
         (v) => (v === "*" ? all("tfs")() : (filter.tfs = toggleIn(filter.tfs, v)))),
-      group("INDICATOR", [["*", "ALL"], ["level", "LEVELS"], ...B.BOARD], (v) => (v === "*" ? !filter.keys.length : filter.keys.includes(v)),
+      group("INDICATOR", [["*", "ALL"], ["good", "GOOD SETUPS"], ["level", "LEVELS"], ...B.BOARD], (v) => (v === "*" ? !filter.keys.length : filter.keys.includes(v)),
         (v) => (v === "*" ? all("keys")() : (filter.keys = toggleIn(filter.keys, v)))),
       group("TURNED", [["g", "GREEN"], ["r", "RED"], ["w", "NEUTRAL", "Also log turns to neutral as alerts (toasts and the count on the tab)"]],
         (v) => filter.turned.includes(v), (v) => {
@@ -316,8 +351,8 @@ export function createSignals(app) {
       sym.addEventListener("click", () => app.openSymbol(e.sym));
       const td1 = el("td"); td1.append(sym);
       const what = el("td", "lg-what");
-      if (e.key === "level") {
-        what.append(tag(e), el("b", "", levelLine(e)), el("small", "", e.text));
+      if (e.key === "level" || e.key === "good") {
+        what.append(tag(e), el("b", "", lineOf(e)), el("small", "", e.text));
         what.colSpan = B.BOARD.length + 1;
         tr.append(td0, td1, el("td", "sb-tf", ROW_LABEL[e.tf]), what);
         table.append(tr);
@@ -338,6 +373,7 @@ export function createSignals(app) {
     for (const b of $("sb-lvtf").children) if (b.dataset.lvtf) b.setAttribute("aria-pressed", b.dataset.lvtf === cfg.levelTf);
     const perm = typeof Notification === "undefined" ? "unsupported" : Notification.permission;
     $("sb-notify").setAttribute("aria-pressed", cfg.notify && perm === "granted");
+    $("sb-alert-good").setAttribute("aria-pressed", cfg.alerts === "good");
     $("sb-notify").title = perm === "unsupported" ? "This browser can't show notifications"
       : perm === "denied" ? "Notifications are blocked for this site in the browser's settings" : "Also show alerts as system notifications";
     $("tab-signals").querySelector("small").textContent = unread ? String(unread) : "";
@@ -357,7 +393,7 @@ export function createSignals(app) {
     const box = $("sb-toasts");
     for (const e of list.slice(0, 3)) {
       const t = el("button", `toast ${e.to > 0 ? "g" : e.to < 0 ? "r" : "w"}`);
-      t.append(e.key === "level" ? tag(e) : square({ s: e.s, text: e.text }, e.key), el("b", "", `${e.sym} · ${ROW_LABEL[e.tf]}`),
+      t.append(e.key === "level" || e.key === "good" ? tag(e) : square({ s: e.s, text: e.text }, e.key), el("b", "", `${e.sym} · ${ROW_LABEL[e.tf]}`),
         el("span", "", lineOf(e)));
       t.addEventListener("click", () => { t.remove(); app.showSignals(); });
       box.prepend(t);
@@ -404,6 +440,7 @@ export function createSignals(app) {
     cfg.notify = !cfg.notify && Notification.permission === "granted";
     save(); render();
   });
+  $("sb-alert-good").addEventListener("click", () => { cfg.alerts = cfg.alerts === "good" ? "all" : "good"; save(); render(); });
   $("sb-clear").addEventListener("click", () => { log = []; unread = 0; saveLog(); render(); });
 
   // Live quotes from the page's fast loop (every 3 s): rescore every line and log what changed colour.

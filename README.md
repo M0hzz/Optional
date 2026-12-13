@@ -224,6 +224,33 @@ SIGNALS → SCORES grades every signal optlab makes, so you can see which ones a
   Under 30 graded signals a row says "too few to tell".
 - Kept in `~/.local/share/optlab/scores.json` (the newest 5000), beside the predictions.
 
+## Pickier signals
+
+Every level card, under each ticker on the board and on the ticker's tab, ends with the setup: either
+**GOOD SETUP** or **NO GOOD SETUP RIGHT NOW** with the reason. Doing nothing is a feature.
+
+- **The market's mood first:** MARKET TRENDING UP / TRENDING DOWN / CHOPPY / MIXED, from how straight SPY moved over
+  its last session of 30-minute candles (efficiency: under 0.15 choppy, 0.35 and over trending). **PANICKY** when VIX
+  is 30 or more, VIX is up 15% or more today, or SPY is down 2.5% or more. The ticker's own timeframe is read the
+  same way. Earnings before the setup could play out (a few hours on 5-minute levels, about 3 days on hourly,
+  20 sessions on daily) count against it.
+- **Setups:** BOUNCE OFF SUPPORT and FAILED BREAK UP (levels holding), BREAKOUT and BREAKDOWN (levels breaking). A
+  test still in progress leans the way its odds lean, or makes no call.
+- **For and against:** the 30m–1h trend, the 1–15 minute push, the market's mood (choppy favours levels holding and
+  argues against breaks; a trend favours setups that go with it), the ticker's own mood, volume behind a break, room to
+  the next level before a 1 ATR target, and earnings.
+- **States:** DEVELOPING (a test in progress, or a break not yet closed beyond the level on a candle of the levels'
+  timeframe), CONFIRMED, INVALIDATED (went 1 ATR against itself, or price went back through the level; shown for 15
+  minutes), STALE (stale data, price already ran 1 ATR from the level so it's late to chase, or it has been around
+  longer than 20 candles of its timeframe).
+- **Good setup:** confirmed, not in a panicky market or before earnings, and at least two more reasons for it than
+  against. GOOD SETUPS NOW above the board lists them, or says there are none.
+- **Alerts:** ALERTS: GOOD SETUPS ONLY (on by default) shows toasts, notifications and the count on the tab only for
+  good setups. Turn it off for every change. The log keeps everything either way.
+- **Graded separately:** good setups go to SIGNALS → SCORES on rows of their own (GOOD · BREAKOUT and so on), beside
+  every level signal of the same kind. These rules are a starting point, not proven. If the GOOD rows don't beat the
+  plain ones after a few weeks, being picky this way isn't helping.
+
 ## Live and delayed
 
 Stock prices are live everywhere: tab headers, the home page, the dock, the signal board and the trend on every

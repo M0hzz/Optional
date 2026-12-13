@@ -34,3 +34,9 @@ test("rows: too few under 30, then against a coin flip", () => {
   assert.equal(bad.tone, "bad");
   assert.equal(good.tone, "good");
 });
+
+test("a good setup is scored on its own row, with the mood and its reasons counted", () => {
+  const s = scoreSignal({ t: 1, sym: "SPY", tf: "1h", key: "good", kind: "support-bounce", level: 600, word: "BOUNCE OFF SUPPORT", to: 1,
+                          setup: { pros: 4, cons: 1, mood: "choppy" } }, { price: 601, atr: 2, mood: "choppy" });
+  assert.deepEqual([s.key, s.dir, s.context.mood, s.context.setup.pros], ["good_support_bounce", 1, "choppy", 4]);
+});

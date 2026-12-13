@@ -672,3 +672,31 @@ button.fresh { font: inherit; font-size: 10px; background: transparent; cursor: 
 .sc-rules { margin-top: 12px; padding-left: 18px; }
 .sc-rules li { margin-bottom: 4px; }
 .sc-error { color: var(--red); }
+
+/* setups (setup.js): verdict, state, for and against, the market's mood */
+.su { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--grid); }
+.su-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.su-verdict { font-size: 12px; letter-spacing: 0.08em; color: var(--dim); }
+.su-good .su-verdict { color: var(--lime); text-shadow: 0 0 12px rgba(125, 255, 90, 0.45); }
+.su-name { font-size: 11px; font-weight: 800; letter-spacing: 0.06em; color: var(--ink); }
+.su-name.up { color: var(--lime); } .su-name.down { color: var(--red); }
+.su-state, .su-count, .mood { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; padding: 2px 6px; border-radius: 3px; border: 1px solid var(--dim); color: var(--dim); }
+.su-state.confirmed { border-color: var(--lime); color: var(--lime); }
+.su-state.developing { border-color: var(--amber); color: var(--amber); }
+.su-state.invalidated { border-color: var(--red); color: var(--red); text-decoration: line-through; }
+.su-state.stale { border-color: var(--dim); color: var(--dim); border-style: dashed; }
+.mood { margin-left: auto; }
+.mood.trending-up { border-color: var(--lime); color: var(--lime); } .mood.trending-down { border-color: var(--red); color: var(--red); }
+.mood.choppy { border-color: var(--amber); color: var(--amber); }
+.mood.panicky { border-color: var(--red); color: #fff; background: rgba(255, 77, 109, 0.35); }
+.su-reason, .su-prev { margin: 6px 0 0; font-size: 12px; color: var(--dim); }
+.su-prev { color: var(--red); }
+.su-why { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; font-size: 12px; }
+.su-why li { display: flex; gap: 8px; }
+.su-why i { font-style: normal; font-size: 9px; font-weight: 800; letter-spacing: 0.08em; min-width: 64px; padding-top: 2px; }
+.su-why .pro i { color: var(--lime); } .su-why .con i { color: var(--red); }
+.su-why.compact { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 14px; }
+.sb-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; font-size: 12px; }
+.sb-picks .k { display: inline; }
+.sb-pick { font: inherit; font-weight: 800; color: var(--lime); background: rgba(125, 255, 90, 0.08); border: 1px solid var(--lime); border-radius: 3px; padding: 3px 8px; cursor: pointer; }
+.sb-picks .none { color: var(--dim); }
