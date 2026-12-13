@@ -4,6 +4,7 @@
 import * as TL from "./timelapse.js";
 import * as F from "./flipstats.js";
 import * as FS from "./flipstatsui.js";
+import { createReplay } from "./replayui.js";
 
 const KEY = "optlab-sim-timelapse-v1";
 const TFS = ["1m", "5m", "15m", "30m", "1h", "1d", "1w"];
@@ -99,10 +100,20 @@ export function createTimelapse(app) {
     }
     return fsMemo.res;
   }
+  const replay = createReplay({ cfg, save, render: () => render(), feeds, data, api });
   // ALL ALIGNED: the indicator's colour where every chosen timeframe agrees, on the finest one's candles, as runs.
+  const alMemo = new Map();
   function alignedRuns(k) {
     const fs = feeds(cfg.sym);
     if (fs.length < 2) return null;
+    const mk = JSON.stringify([cfg.sym, k, fs.map((f) => [f.tf, f.at])]);
+    if (alMemo.has(mk)) return alMemo.get(mk);
+    if (alMemo.size > 64) alMemo.clear();
+    const out = alignedRunsOf(fs, k);
+    alMemo.set(mk, out);
+    return out;
+  }
+  function alignedRunsOf(fs, k) {
     const s = F.aligned(fs, k), bars = fs[0].bars, runs = [];
     for (let i = 0; i < s.length; i++) {
       if (s[i] == null) continue;
@@ -364,7 +375,8 @@ export function createTimelapse(app) {
       loading: fsNote || (fsMemo.running ? "measuring…" : ""),
       onH: (h) => { cfg.fs.h = h; save(); render(); },
       onScope: (sc) => { cfg.fs.scope = sc; save(); render(); refresh(); } }) : el("p", "hint", "Measuring what happened after each change…");
-    $("tl-blocks").replaceChildren(...blocks, panel);
+    $("tl-blocks").replaceChildren(replay.panel(days), ...blocks, panel);
+    replay.decorate($("tl-blocks"), days);
   }
 
   $("tl-price").addEventListener("click", () => { cfg.price = !cfg.price; save(); render(); });

@@ -13,6 +13,7 @@
                                      call before its slot starts; PUT .../{symbol}/{slot}/result once it's over)
     GET /api/vol/{symbol}            are options cheap or expensive: IV against realised volatility, and the priced
                                      earnings move against past reports (each reading saved and graded)
+    GET /api/context/{symbol}        past earnings dates and the SCORES signals saved for a ticker (timelapse markers)
     GET /api/scores                  the signal scorecard: every signal saved, graded, summed up per signal and
                                      timeframe (PUT /api/scores/signals to save signals as they happen)
     GET /api/version                 changes when a new version is installed: open pages reload themselves
@@ -365,6 +366,20 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
     @app.put("/api/scores/signals")
     def scores_add(body: dict = Body(...)):
         return scorebook.add(body.get("signals"))
+
+    @app.get("/api/context/{symbol}")
+    def context_route(symbol: str):
+        """What to mark on the timelapse's time axis for one ticker: its past earnings reports (Nasdaq, newest first;
+        empty if Nasdaq doesn't answer) and the signals SCORES saved for it ({t, tf, key, word, dir, outcome})."""
+        sym = market.clean_symbol(symbol)
+        try:
+            earnings = past_earn.get(sym, lambda: fetch_past_earnings(sym))[0]
+        except market.MarketError:
+            earnings = []
+        with scorebook.lock:
+            sigs = [{"t": x["t"], "tf": x["tf"], "key": x["key"], "word": x.get("word", ""), "dir": x["dir"],
+                     "outcome": (x.get("result") or {}).get("outcome")} for x in scorebook.data["signals"] if x["sym"] == sym]
+        return {"symbol": sym, "earnings": earnings, "signals": sigs[-500:]}
 
     @app.get("/api/scores")
     def scores_all():

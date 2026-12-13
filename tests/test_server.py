@@ -395,3 +395,16 @@ def test_candle_store_grows_history(tmp_path):
     store = candles.Candles(tmp_path / "c.db")
     store.save("SPY", "1m", [{**window["now"][0], "c": 999.0}])
     assert store.before("SPY", "1m", "2026-12-03")[30]["c"] == 999.0, "a candle seen again replaces the stored one"
+
+
+def test_context_for_the_timelapse(tmp_path):
+    import time as _t
+    app = create_app(fetch_chain=lambda s: PAYLOAD, fetch_bars=lambda s, tf="1d": bars(),
+                     fetch_past_earnings=lambda s: ["2026-10-30", "2026-07-31"], scores_path=tmp_path / "s.json")
+    c = TestClient(app, base_url="http://localhost")
+    now = int(_t.time() * 1000)
+    sig = {"sym": "SPY", "tf": "5m", "key": "vwap", "dir": 1, "t": now, "entry": 100, "atr": 1, "word": "VWAP green"}
+    assert c.put("/api/scores/signals", json={"signals": [sig, {**sig, "sym": "QQQ"}]}, headers={"x-optlab": "1"}).json()["added"] == 2
+    r = c.get("/api/context/spy").json()
+    assert r["earnings"] == ["2026-10-30", "2026-07-31"]
+    assert [(s["key"], s["dir"], s["t"]) for s in r["signals"]] == [("vwap", 1, now)], "only this ticker's signals"

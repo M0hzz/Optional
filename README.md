@@ -158,6 +158,17 @@ keeps only 5 days of 1-minute and 10 of 5-minute candles, so they compare with f
 built for, and the hover text says how many. The live board's VOL and the timelapse's now use the same formula (the
 median of the time slot on earlier days intraday, the average of the 20 bars before on daily and weekly).
 
+**Replay.** With a PERIOD linked, the REPLAY panel at the top of the timelapse has a cursor: drag it, step it a
+candle at a time, or press PLAY. A dashed line marks the moment on every strip. The panel's board shows every chosen
+timeframe's squares as optlab showed them then, each as of its last closed candle (an hour still forming isn't used).
+Its chart shows the finest timeframe's candles up to the cursor, with later ones faded. PAUSE AND GUESS hides
+everything after the cursor (the strips, the colours now, the change logs, the stats) and asks for your call on the
+next few candles (UP, FLAT within a quarter of an ATR, or DOWN, from the next open), then shows what happened and keeps
+your tally. Blind guessing gets about 33%. The CONTEXT lane on the same axis marks the open and its first 30 minutes,
+earnings reports (E, from Nasdaq's last four), opening gaps of 1% or more (▲ ▼), the economic releases you list under
+ECONOMIC RELEASES YOU FOLLOW (one per line, "2026-12-10 08:30 CPI", New York time), and every signal SCORES saved for
+the ticker (•, green long, red short; hover for its grade).
+
 **After a change.** Below the strips, AFTER A CHANGE measures what the price did after each square turned green or
 red, traded the way you could have traded it live: in at the next candle's open, long on green and short on red,
 0.02% taken off for costs, out 3, 6 or 12 candles later (CANDLES). Each row reads like "5 MIN VWAP → GREEN: +0.08% vs
