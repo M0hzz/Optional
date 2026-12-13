@@ -107,3 +107,16 @@ def test_falls_back_to_the_signals_own_bars(tmp_path):
              "c": 100, "v": 1} for i in range(12)] + [{"d": "2026-12-01T10:30", "o": 100, "h": 101.2, "l": 99.9, "c": 101, "v": 1}]
     got = sc.grade_open(s, lambda sym, tf: mins(60, [100] * 10) if tf == "1m" else five)   # 1-minute bars start too late
     assert got == 1 and s.summary()["recent"][0]["result"]["outcome"] == "target"
+
+
+def test_random_entries_are_graded_beside_each_signal(tmp_path):
+    s = sc.Scores(tmp_path / "s.json", now=lambda: T0.timestamp())
+    s.add([sig()])
+    wave = [100 + 2 * ((i // 15) % 2) - 1 for i in range(400)]      # steps of ±2 every 15 minutes: every entry resolves
+    bars = mins(0, [100] * 30 + [101.5] + wave)
+    sc.grade_open(s, lambda sym, tf: bars)
+    c = s.summary()["recent"][0]["result"]["control"]
+    assert c["target"] + c["stop"] + c["timeout"] == sc.CONTROLS
+    assert sc.controls(s.open() or s.summary()["recent"][0], bars) == c              # the same draws every time
+    row = {(r["key"], r["tf"]): r for r in s.summary()["rows"]}[("vwap", "5m")]
+    assert row["random"]["target"] == c["target"]

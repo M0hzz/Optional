@@ -218,9 +218,11 @@
             signal appeared (ATR of the signal's own timeframe). Which came first is checked on finer candles (1 and 5 min
             on 1 min, 15 min to 1 hour on 5 min, day on hour, week on day), starting with the first candle after the
             signal, for 20 of the signal's candles. A candle that reaches both counts as the stop.</li>
-          <li><b>WIN %</b> is targets out of targets and stops, with its 95% margin. With the target and stop the same
-            distance away, guessing a direction at random wins about half the time, so 50% is the coin flip to beat.
-            Under 30 decided signals it's too few to tell.</li>
+          <li><b>WIN %</b> is targets out of targets and stops, with its 95% margin. <b>RANDOM</b> is the baseline to
+            beat: for every signal the server also grades 10 entries at random moments on the same ticker and candles, in
+            a random direction, by the same rule. Random wins a little under 50%, because a candle that reaches both
+            counts as the stop. The verdict says whether WIN % beats RANDOM by more than the margin of either. Under 30
+            decided signals it's too few to tell.</li>
           <li><b>AVG R</b>: +1 for a target, -1 for a stop, and where price ended (in ATRs, -1 to +1) for a timeout.
             <b>BEST / WORST</b>: how far it went for and against, on average, in ATRs.</li>
           <li><b>UP FIRST</b>: how often price reached +1 ATR before -1 ATR at those same moments, whatever the signal

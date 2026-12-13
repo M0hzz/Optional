@@ -1,6 +1,7 @@
 // The level read as a card: what price is doing at support or resistance, the chance of a break and why, and what
 // the 30m-1h and 1-15 minute trends say. Used on the signal board and on each ticker's tab.
 import { tfShort } from "./levelread.js";
+import { backtestLine } from "./setup.js";
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const TREND = { up: "UP", down: "DOWN", flat: "MIXED" };
 
@@ -70,6 +71,7 @@ export function setupBlock(s, mood, opts = {}) {
   head.append(moodChip(mood));
   box.append(head);
   if (s && !s.good) box.append(el("p", "su-reason", s.reason));
+  if (s?.good) { const bt = backtestLine(s.tf); box.append(el("p", `su-bt ${bt.tone}`, bt.text)); }
   if (s?.replaced) box.append(el("p", "su-prev", s.replaced));
   if (s?.previous) box.append(el("p", "su-prev", `${s.previous.name} at ${s.previous.level.toFixed(2)}: INVALIDATED. ${s.previous.why}`));
   if (s && (s.pros.length || s.cons.length)) {

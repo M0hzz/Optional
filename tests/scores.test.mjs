@@ -33,6 +33,9 @@ test("rows: too few under 30, then against a coin flip", () => {
   assert.equal(even.tone, "even");
   assert.equal(bad.tone, "bad");
   assert.equal(good.tone, "good");
+  // against random entries that win 70%, 75% is no longer clearly better
+  const vsRandom = scoreRows({ rows: [{ ...row(45, 15), random: { target: 420, stop: 180, timeout: 0, r: 0 } }] })[0];
+  assert.ok(vsRandom.tone === "even" && /random entries/.test(vsRandom.verdict) && Math.abs(vsRandom.rwin - 0.7) < 1e-9);
 });
 
 test("a good setup is scored on its own row, with the mood and its reasons counted", () => {

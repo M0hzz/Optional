@@ -219,7 +219,9 @@ SIGNALS → SCORES grades every signal optlab makes, so you can see which ones a
   candle that reaches both counts as the stop. It does this every 5 minutes, using the candles it already keeps for
   the charts.
 - **The baseline:** one row per signal and timeframe. It shows WIN % (targets out of targets and stops, with its 95%
-  margin) against a coin flip's 50%, the average result in R, and how far price went for and against. UP FIRST is how
+  margin) against RANDOM: for every signal the server also grades 10 entries at random moments on the same ticker and
+  candles, in a random direction, by the same rule (they win a little under 50%, since a candle reaching both is a
+  stop), the average result in R, and how far price went for and against. UP FIRST is how
   often price went up first at those same moments, so a signal that only won because the market rose is easy to spot.
   Under 30 graded signals a row says "too few to tell".
 - Kept in `~/.local/share/optlab/scores.json` (the newest 5000), beside the predictions.
@@ -250,6 +252,28 @@ Every level card, under each ticker on the board and on the ticker's tab, ends w
 - **Graded separately:** good setups go to SIGNALS → SCORES on rows of their own (GOOD · BREAKOUT and so on), beside
   every level signal of the same kind. These rules are a starting point, not proven. If the GOOD rows don't beat the
   plain ones after a few weeks, being picky this way isn't helping.
+
+## New setups, tested before they're kept
+
+Step 4 of the plan: a setup stays only if it beats random entries. Two backtests grade setups the same way the
+scorecard does (needs optlab running, for `/api/bars`):
+
+```bash
+node scripts/setup_backtest.mjs --tf 1h          # WITH THE TREND: the trend vote turning to agree with the daily trend
+node scripts/level_setup_backtest.mjs --tf 1h    # the level setups and the GOOD SETUP rule
+```
+
+First results (12 tickers, December 2026):
+
+- **WITH THE TREND: dropped.** The hourly trend vote turning to agree with the daily trend (close above its 50-day
+  average and above 20 sessions ago) didn't beat random entries on 15m, 30m, 1h or daily candles. Trading in the
+  daily trend's direction at any time did worse than random on hourly candles over 6 months (−4.0 ±1.5 points).
+- **Level events as such: no edge** on any timeframe (within a point of random). Short setups won and long ones
+  lost, and SPY fell over the period, so the level setups are compared with random entries in the same direction.
+- **GOOD SETUP** (Step 3's rules) against same-direction random entries: 1h levels **+9.5 ±7.3** points of win rate,
+  30m +4.3 ±5.0, 5m +3.3 ±4.4, 15m −2.7 ±5.1, daily −5.7 ±10.3. Only the 1h result is clear, and one clear result
+  in five can be luck. The windows are short (a month or less of fine candles) and have no VIX, volume or earnings
+  history. Each good setup's card says what the backtest found on its timeframe. The live scores decide.
 
 ## Live and delayed
 

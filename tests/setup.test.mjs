@@ -78,3 +78,10 @@ test("tracker: 1 ATR against invalidates; going back through the level shows the
   t3("C|1h", s(), 101, t0);
   assert.equal(t3("C|1h", s(), 101.2, t0 + 21 * 3600e3).state, "stale");      // 21 hourly candles later
 });
+
+test("the backtest line says how far the evidence goes", async () => {
+  const { backtestLine } = await import("../src/optlab/web/setup.js");
+  assert.equal(backtestLine("1h").tone, "good");
+  assert.equal(backtestLine("30m").tone, "even");
+  assert.equal(backtestLine("1w").tone, "none");
+});

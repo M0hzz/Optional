@@ -2,8 +2,8 @@
 //
 // Grading, the same for every signal: target one ATR in the signal's direction, stop one ATR against it, measured on
 // the signal's own timeframe; watched on finer candles for 20 of the signal's candles; a candle that reaches both
-// counts as the stop. The baseline to beat is a coin flip: with the target and stop the same distance away, a
-// random direction reaches its target first about half the time. UP FIRST shows how often price simply went up
+// counts as the stop. The baseline to beat is random entries: the server grades 10 random entries on the same
+// ticker and candles beside each signal (a little under 50% win, since a candle reaching both is a stop). UP FIRST shows how often price simply went up
 // first at those same moments, so a signal that only "works" because the market rose stands out.
 import * as B from "./board.js";
 
@@ -60,13 +60,19 @@ export function scoreRows(summary) {
     const decided = r.target + r.stop;
     const win = decided ? r.target / decided : null;
     const margin = decided ? 1.96 * Math.sqrt(Math.max(win * (1 - win), 0.0625) / decided) : null;
+    // the random entries graded beside these signals (scores.py CONTROLS each); a coin flip's 50% before they exist
+    const rd = (r.random?.target ?? 0) + (r.random?.stop ?? 0);
+    const rwin = rd ? r.random.target / rd : 0.5;
+    const diff = win == null ? null : win - rwin;
+    const dm = decided ? 1.96 * Math.sqrt(Math.max(win * (1 - win), 0.0625) / decided + (rd ? Math.max(rwin * (1 - rwin), 0.0625) / rd : 0)) : null;
+    const vs = rd ? "random entries" : "a coin flip";
     let verdict = "too few to tell", tone = "few";
     if (decided >= MIN_N) {
-      if (win - margin > 0.5) [verdict, tone] = ["beats a coin flip", "good"];
-      else if (win + margin < 0.5) [verdict, tone] = ["worse than a coin flip", "bad"];
-      else [verdict, tone] = ["no better than a coin flip so far", "even"];
+      if (diff - dm > 0) [verdict, tone] = [`beats ${vs}`, "good"];
+      else if (diff + dm < 0) [verdict, tone] = [`worse than ${vs}`, "bad"];
+      else [verdict, tone] = [`no better than ${vs} so far`, "even"];
     }
-    return { ...r, decided, win, margin, verdict, tone, upFirst: r.moved ? r.up_first / r.moved : null };
+    return { ...r, decided, win, margin, rwin, rdecided: rd, diff, dm, verdict, tone, upFirst: r.moved ? r.up_first / r.moved : null };
   }).sort((a, b) => signalLabel(a.key).localeCompare(signalLabel(b.key)) || TF_ORDER.indexOf(a.tf) - TF_ORDER.indexOf(b.tf));
 }
 
@@ -95,7 +101,7 @@ export function createScores(app) {
     const all = scoreRows(summary), tfsOf = (k) => all.filter((r) => r.key === k && r.tf !== "all").length;
     const rows = all.filter((r) => r.tf !== "all" || tfsOf(r.key) > 1);     // ALL only when there's more than one
     const t = el("table", "sb sc-tab"), head = el("tr", "sb-head");
-    for (const h of ["SIGNAL", "TIMEFRAME", "WIN %", "VERDICT", "GRADED", "TARGET", "STOP", "TIMED OUT", "AVG R", "BEST / WORST", "UP FIRST", "OPEN"]) head.append(el("th", "", h));
+    for (const h of ["SIGNAL", "TIMEFRAME", "WIN %", "RANDOM", "VERDICT", "GRADED", "TARGET", "STOP", "TIMED OUT", "AVG R", "BEST / WORST", "UP FIRST", "OPEN"]) head.append(el("th", "", h));
     t.append(head);
     let last = null;
     for (const r of rows) {
@@ -103,6 +109,8 @@ export function createScores(app) {
       tr.append(el("th", "sc-sig", r.key !== last ? signalLabel(r.key) : ""), el("td", "sb-tf", TF_LABEL[r.tf] || r.tf));
       const w = el("td", `sc-win ${r.tone}`, r.decided >= MIN_N ? `${pct(r.win)} ±${Math.round(r.margin * 100)}` : r.decided ? `${pct(r.win)} (${r.decided})` : "–");
       w.title = `${r.target} reached the target first, ${r.stop} the stop, out of ${r.decided}`;
+      const rnd = el("td", "sc-rnd", r.rdecided ? pct(r.rwin) : "–");
+      rnd.title = r.rdecided ? `Random entries on the same tickers and candles, graded the same way: ${r.random.target} targets, ${r.random.stop} stops. Random wins a little under 50% because a candle that reaches both counts as the stop.` : "No random entries graded yet: compared with a coin flip's 50%";
       const v = el("td", `sc-verdict ${r.tone}`, r.decided >= MIN_N ? r.verdict : `too few to tell (${r.decided} of ${MIN_N})`);
       const bw = el("td", "", r.mfe == null ? "–" : `${atrs(r.mfe)} / ${atrs(r.mae)}`);
       bw.title = "Average best and worst move while it was open, in ATRs";
@@ -110,7 +118,7 @@ export function createScores(app) {
       up.title = `At these moments price reached +1 ATR before -1 ATR ${r.up_first} times out of ${r.moved}, whatever the signal said`;
       const open = el("td", "", String(r.open));
       if (r.nocall) open.title = `${r.nocall} made no call (a test with about even odds): recorded, not scored`;
-      tr.append(w, v, el("td", "", String(r.n)), el("td", "", String(r.target)), el("td", "", String(r.stop)),
+      tr.append(w, rnd, v, el("td", "", String(r.n)), el("td", "", String(r.target)), el("td", "", String(r.stop)),
         el("td", "", String(r.timeout)), el("td", "", atrs(r.avg_r)), bw, up, open);
       t.append(tr);
       last = r.key;

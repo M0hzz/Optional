@@ -13,7 +13,10 @@ The grade, the same for every signal so they compare fairly:
   * nothing reached by the end: a timeout, scored by where price ended, in ATRs, between -1 and +1.
   result: {"outcome": target | stop | timeout | lost, "r", "mfe", "mae" (best and worst move, in ATRs), "bars",
            "first": up | down | both | none (which side of the bracket price reached first, whatever the signal said:
-           the same moments' long-only score, to compare against)}
+           the same moments' long-only score, to compare against),
+           "control": {"target", "stop", "timeout", "r"} (CONTROLS random entries on the same ticker and bars, graded
+           the same way: the baseline a signal must beat; random lands a little under 50% because a bar that reaches
+           both counts as the stop)}
 The server enforces honesty the same way predictions.py does: a signal is accepted only within a few minutes of
 when it says it happened, so nothing can be back-dated once its outcome is known.
 """
@@ -22,6 +25,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import random
 import re
 import tempfile
 import threading
@@ -85,6 +89,37 @@ def grade(sig: dict, bars: list[dict], per: int | None = None) -> dict | None:
     r = max(-1.0, min(1.0, end * d)) if d else None
     return {"outcome": "timeout" if d else None, "r": None if r is None else round(r, 2), "mfe": round(best, 2),
             "mae": round(worst, 2), "bars": n, "first": "none"}
+
+
+CONTROLS = 10          # random entries graded beside each signal
+
+
+def controls(sig: dict, bars: list[dict], per: int | None = None, k: int = CONTROLS) -> dict | None:
+    """The random-entry baseline for one signal: k entries at random bars of the same ticker and grading bars, in a
+    random direction, graded by the same rule (ATR scaled to each entry's price). The same signal always gets the
+    same draws. {"target", "stop", "timeout", "r" (sum)} or None when the bars are too short."""
+    n = HORIZON * (per or GRADE[sig["tf"]][1])
+    if len(bars) < n + 2:
+        return None
+    rng = random.Random(sig["id"])
+    out = {"target": 0, "stop": 0, "timeout": 0, "r": 0.0}
+    for _ in range(k):
+        i = rng.randrange(0, len(bars) - n - 1)
+        d, entry = rng.choice((1, -1)), bars[i]["c"]
+        a = sig["atr"] * entry / sig["entry"]
+        res, r = "timeout", None
+        for b in bars[i + 1:i + 1 + n]:
+            up, dn = b["h"] >= entry + a, b["l"] <= entry - a
+            if up or dn:
+                res = "stop" if (up and dn) or (up != (d > 0)) else "target"
+                r = 1.0 if res == "target" else -1.0
+                break
+        if r is None:
+            r = max(-1.0, min(1.0, (bars[i + n]["c"] - entry) / a * d))
+        out[res] += 1
+        out["r"] += r
+    out["r"] = round(out["r"], 2)
+    return out
 
 
 def _num(x) -> float | None:
@@ -202,6 +237,7 @@ class Scores:
                 "lost": sum(s.get("result", {}).get("outcome") == "lost" for s in ss),
                 "avg_r": avg("r"), "mfe": avg("mfe"), "mae": avg("mae"),
                 "up_first": sum(s["result"]["first"] == "up" for s in moved), "moved": len(moved),
+                "random": {k: (round(sum((s["result"].get("control") or {}).get(k, 0) for s in done), 2)) for k in ("target", "stop", "timeout", "r")},
             })
         return {"rows": rows, "total": len(sigs), "recent": sigs[-recent:][::-1],
                 "rules": {"horizon": HORIZON, "grade": {k: v[0] for k, v in GRADE.items()}}}
@@ -221,15 +257,18 @@ def grade_open(store: Scores, bars_for) -> int:
         except MarketError:
             continue
         for s in ss:
-            r = grade(s, bars)
+            r, used, per = grade(s, bars), bars, None
             if r is not None and r["outcome"] == "lost" and gtf != s["tf"]:
                 # the finer bars no longer reach back that far (Yahoo keeps 1-minute bars for 5 days): the signal's
                 # own bars instead, coarser but still the same rule
                 try:
-                    r = grade(s, bars_for(sym, s["tf"]), per=1)
+                    used, per = bars_for(sym, s["tf"]), 1
+                    r = grade(s, used, per=1)
                 except MarketError:
                     r = None
             if r is not None:
+                if r["outcome"] in ("target", "stop", "timeout"):
+                    r["control"] = controls(s, used, per)
                 results[s["id"]] = r
     store.resolve(results)
     return len(results)

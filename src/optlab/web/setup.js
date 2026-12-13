@@ -23,6 +23,24 @@ export const INVALID_SHOW_MS = 15 * 60e3;
 const TF_MIN = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "1d": 390, "1w": 1950 };
 const TF_WORD = { "1m": "1-min", "5m": "5-min", "15m": "15-min", "30m": "30-min", "1h": "hourly", "1d": "daily", "1w": "weekly" };
 
+// What the walk-forward backtest (scripts/level_setup_backtest.mjs, 12 tickers, December 2026) found for GOOD
+// SETUPS on each levels' timeframe: points of win % over random entries in the same mix of long and short, with
+// the 95% margin. Short windows (Yahoo keeps a month or less of fine candles; daily levels, 6 months) and no VIX,
+// volume or earnings history, so this is a first look, not proof. The live scores decide.
+export const BACKTEST = {
+  "5m": { diff: 3.3, m: 4.4, n: 535, span: "5 days" }, "15m": { diff: -2.7, m: 5.1, n: 392, span: "10 days" },
+  "30m": { diff: 4.3, m: 5.0, n: 408, span: "1 month" }, "1h": { diff: 9.5, m: 7.3, n: 185, span: "1 month" },
+  "1d": { diff: -5.7, m: 10.3, n: 91, span: "6 months" },
+};
+export function backtestLine(tf) {
+  const b = BACKTEST[tf];
+  if (!b) return { tone: "none", text: "Not backtested on this timeframe." };
+  const pts = `${b.diff >= 0 ? "+" : ""}${b.diff.toFixed(1)} ±${b.m.toFixed(1)} points`;
+  const tone = b.diff - b.m > 0 ? "good" : b.diff + b.m < 0 ? "bad" : "even";
+  const word = tone === "good" ? "beat" : tone === "bad" ? "did worse than" : "were not clearly better than";
+  return { tone, text: `Backtest (${b.n} good setups, ${b.span}): on these levels they ${word} random entries in the same direction, ${pts} of win rate. A first look, not proof.` };
+}
+
 export const SETUPS = {
   "support-bounce": { name: "BOUNCE OFF SUPPORT", dir: 1, style: "hold" },
   "resistance-failed": { name: "FAILED BREAK UP", dir: -1, style: "hold" },
