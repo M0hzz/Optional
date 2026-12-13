@@ -147,6 +147,7 @@
       <div class="subtabs" role="tablist" aria-label="Signals">
         <button class="tg" id="sig-sub-board" role="tab">BOARD &amp; ALERTS</button>
         <button class="tg" id="sig-sub-tl" role="tab">TIMELAPSE</button>
+        <button class="tg" id="sig-sub-sc" role="tab">SCORES</button>
       </div>
       <div id="sig-main" class="home">
       <section class="panel">
@@ -200,6 +201,36 @@
         <p class="hint" id="sb-log-empty">Nothing yet. A line appears here each time a square turns green or red, with the
           whole line as it was at that moment. Changes are checked every 15 seconds while this page is open, on any tab;
           what changed while it was closed is logged when you come back.</p>
+      </section>
+      </div>
+      <div id="sig-sc" class="home" hidden>
+      <section class="panel">
+        <h2><span class="step">&#10003;</span> SCORES <span class="tag">EVERY SIGNAL, GRADED · THE BASELINE TO BEAT</span>
+          <span class="k" id="sc-count"></span></h2>
+        <p class="hint sc-error" id="sc-error" role="alert" hidden></p>
+        <p class="hint" id="sc-empty">Nothing saved yet. Each signal from the board and the level cards is saved here as it
+          happens, while optlab is open in a browser, and graded on the server over the next few minutes to days.</p>
+        <div class="sb-wrap" id="sc-table"></div>
+        <ul class="hint sc-rules">
+          <li><b>The grade.</b> Target 1 ATR in the signal's direction, stop 1 ATR against it, from the price when the
+            signal appeared (ATR of the signal's own timeframe). Which came first is checked on finer candles (1 and 5 min
+            on 1 min, 15 min to 1 hour on 5 min, day on hour, week on day), starting with the first candle after the
+            signal, for 20 of the signal's candles. A candle that reaches both counts as the stop.</li>
+          <li><b>WIN %</b> is targets out of targets and stops, with its 95% margin. With the target and stop the same
+            distance away, guessing a direction at random wins about half the time, so 50% is the coin flip to beat.
+            Under 30 decided signals it's too few to tell.</li>
+          <li><b>AVG R</b>: +1 for a target, -1 for a stop, and where price ended (in ATRs, -1 to +1) for a timeout.
+            <b>BEST / WORST</b>: how far it went for and against, on average, in ATRs.</li>
+          <li><b>UP FIRST</b>: how often price reached +1 ATR before -1 ATR at those same moments, whatever the signal
+            said. If a green signal wins 60% but UP FIRST is 60% too, the market was rising, not the signal working.</li>
+          <li>Level tests lean the way their odds lean (57% or more: the break, 43% or less: the hold). About even makes
+            no call: recorded but not scored. Changes found on return aren't saved: their price at the time is unknown.</li>
+          <li>Run it a few weeks before trusting any row. Signals are saved only while optlab is open in a browser.</li>
+        </ul>
+      </section>
+      <section class="panel">
+        <h2><span class="step">&#9776;</span> RECENT SIGNALS <span class="tag">NEWEST FIRST</span></h2>
+        <div class="sb-wrap" id="sc-recent"></div>
       </section>
       </div>
       <section class="panel" id="sig-tl" hidden>

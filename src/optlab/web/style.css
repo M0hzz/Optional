@@ -656,3 +656,19 @@ button.fresh { font: inherit; font-size: 10px; background: transparent; cursor: 
 .hp-err { margin: 0 0 4px 18px; color: #ffb3c0; font-size: 10px; }
 .hp-note, .hp-none { margin: 8px 0 0; color: var(--dim); font-size: 10px; }
 .stale-bar[hidden] { display: none; }
+
+/* SIGNALS → SCORES */
+.sc-tab th.sc-sig { text-align: left; padding-right: 14px; white-space: nowrap; font-size: 11px; letter-spacing: 0.06em; }
+.sc-tab td { text-align: right; padding: 3px 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sc-tab td.sb-tf { text-align: left; }
+.sc-tab tr.sc-all td { font-weight: 800; }
+.sc-win.good, .sc-verdict.good { color: var(--lime); }
+.sc-win.bad, .sc-verdict.bad { color: var(--red); }
+.sc-win.few, .sc-verdict.few { color: var(--dim); }
+.sc-verdict { text-align: left !important; font-size: 11px; }
+.sc-recent td { white-space: nowrap; padding-right: 10px; font-variant-numeric: tabular-nums; }
+.sc-recent td.up, .sc-out.target { color: var(--lime); } .sc-recent td.down, .sc-out.stop { color: var(--red); }
+.sc-out.open, .sc-out.lost { color: var(--dim); }
+.sc-rules { margin-top: 12px; padding-left: 18px; }
+.sc-rules li { margin-bottom: 4px; }
+.sc-error { color: var(--red); }

@@ -16,6 +16,8 @@ import * as B from "./board.js";
 import * as V from "./vol.js";
 import { TONE } from "./levelread.js";
 import { levelCard } from "./levelui.js";
+import { atr } from "./levels.js";
+import { scoreSignal } from "./scores.js";
 
 const CFG_KEY = "optlab-sim-signals-v1";
 const LOG_KEY = "optlab-sim-signal-log-v1";
@@ -157,12 +159,29 @@ export function createSignals(app) {
     store(STATE_KEY, states);
     justChanged = changed;
     if (!fresh.length) return;
+    keepScore(fresh);
     log = [...fresh.reverse(), ...log].slice(0, MAX_LOG);
     const shown = fresh.filter((e) => cfg.neutral || e.to !== 0 || e.key === "level");
     if (!app.onSignals()) unread += shown.length;
     saveLog();
     toast(shown);
     notify(shown);
+  }
+
+  // Step 2 of the plan, keeping score: each signal seen as it happens (not "found on return": its price then is
+  // unknown) goes to the server with the price, its timeframe's ATR and the market around it, to be graded there.
+  function keepScore(fresh) {
+    const out = [];
+    for (const e of fresh) {
+      if (e.late) continue;
+      const q = quotes.get(e.sym);
+      const bars = e.key === "level" ? app.levels?.barsOf(e.sym, e.tf) : data.get(`${e.sym}|${e.tf}`)?.bars;
+      const r = e.key === "level" ? null : levelOf(e.sym);
+      const s = scoreSignal(e, { price: q?.price ?? bars?.at(-1)?.c, atr: bars?.length ? atr(bars) : 0,
+                                 changePct: q?.change_pct, rvol: app.volRead(e.sym)?.pace?.rvol, level: r });
+      if (s) out.push(s);
+    }
+    if (out.length && app.put) app.put("/api/scores/signals", { signals: out.slice(0, 50) }).catch(() => {});
   }
 
   const levelOf = (sym) => app.levels?.read(sym, quotes.get(sym)?.price, { tf: cfg.levelTf }) ?? null;

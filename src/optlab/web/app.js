@@ -10,6 +10,7 @@ import { tfShort, longTermLevels, mergeLongTerm } from "./levelread.js";
 import * as DH from "./datahealth.js";
 import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
+import { createScores } from "./scores.js";
 import * as DC from "./decide.js";
 import { sessionVWAP, todRVOL, volumeProfile, computeBoard, readBoard, withPrice, extendBars, boardEvents } from "./board.js";
 import * as SC from "./scan.js";
@@ -68,19 +69,22 @@ let lastLive = 0, liveBusy = false, liveFailed = false;
 let signals = null;
 let predict = null;
 let timelapse = null;
+let scores = null;
 // SIGNALS has two views: the board and alert log, or the timelapse.
-let sigSub = (() => { try { return localStorage.getItem("optlab-sim-sigsub-v1") === "tl" ? "tl" : "board"; } catch { return "board"; } })();
+let sigSub = (() => { try { const v = localStorage.getItem("optlab-sim-sigsub-v1"); return v === "tl" || v === "sc" ? v : "board"; } catch { return "board"; } })();
 function renderSigSub() {
   $("sig-main").hidden = sigSub !== "board";
   $("sig-tl").hidden = sigSub !== "tl";
+  $("sig-sc").hidden = sigSub !== "sc";
   $("sig-sub-board").setAttribute("aria-pressed", sigSub === "board");
   $("sig-sub-tl").setAttribute("aria-pressed", sigSub === "tl");
+  $("sig-sub-sc").setAttribute("aria-pressed", sigSub === "sc");
 }
 function setSigSub(v) {
   sigSub = v;
   try { localStorage.setItem("optlab-sim-sigsub-v1", v); } catch { /* private window */ }
   renderSigSub();
-  if (v === "tl") { timelapse.render(); timelapse.refresh(); } else signals.render();
+  if (v === "tl") { timelapse.render(); timelapse.refresh(); } else if (v === "sc") { scores.render(); scores.refresh(); } else signals.render();
 }
 let chart = null;              // the interactive chart (one canvas, redrawn for whichever tab is on screen)
 
@@ -147,6 +151,7 @@ function showSignals() {
   renderSigSub();
   signals.render();
   if (sigSub === "tl") { timelapse.render(); timelapse.refresh(); }
+  if (sigSub === "sc") scores.refresh();
   home.render();
 }
 
@@ -384,6 +389,7 @@ async function pollNow() {
     await signals.refresh();
     if (view === "predict" || predict.pending()) await predict.refresh();
     if (view === "signals" && sigSub === "tl") await timelapse.refresh();
+    if (view === "signals" && sigSub === "sc") await scores.refresh();
     await loadEarnings();
     await loadHealth();
   } catch { failed = true; }
@@ -1472,6 +1478,7 @@ function wire() {
   $("tab-predict").addEventListener("click", showPredict);
   $("sig-sub-board").addEventListener("click", () => setSigSub("board"));
   $("sig-sub-tl").addEventListener("click", () => setSigSub("tl"));
+  $("sig-sub-sc").addEventListener("click", () => setSigSub("sc"));
   $("copy").addEventListener("click", () => addTab(st));
   for (const [id, side] of [["side-call", "calls"], ["side-put", "puts"]]) {
     $(id).addEventListener("click", () => {
@@ -1630,11 +1637,12 @@ home = createHome({
 });
 levelFeed = createLevelFeed(api);
 signals = createSignals({
-  $, api, levels: levelFeed, tone, openSymbol, showSignals, onSignals: () => view === "signals", volRead,
+  $, api, put, levels: levelFeed, tone, openSymbol, showSignals, onSignals: () => view === "signals", volRead,
   volProfile: (s) => volume.profile(s, DC.marketClock()), clock: () => DC.marketClock(),
   tabSymbols: () => tabs.filter((t) => t.sym).map((t) => ({ sym: t.sym, position: !!t.pick })),
   monitorSymbols: () => home.symbols(),
 });
+scores = createScores({ $, api });
 timelapse = createTimelapse({
   $, api, onTimelapse: () => view === "signals" && sigSub === "tl",
   symbols: () => [...new Set([...tabs.filter((t) => t.sym).map((t) => t.sym), ...home.symbols()])],
@@ -1648,6 +1656,7 @@ loadSource();
 restore();
 signals.refresh();
 if (view === "signals" && sigSub === "tl") timelapse.refresh();
+if (view === "signals" && sigSub === "sc") scores.refresh();
 predict.refresh();
 home.refresh().then(() => { lastPoll = Date.now(); renderFresh(); });
 loadHealth().then(renderData);

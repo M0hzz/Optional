@@ -10,6 +10,8 @@
     GET /api/source                  where option quotes come from, and any problem with the Tastytrade login
     GET /api/predictions             the prediction center's calls and results (PUT .../{symbol}/{slot} to make a
                                      call before its slot starts; PUT .../{symbol}/{slot}/result once it's over)
+    GET /api/scores                  the signal scorecard: every signal saved, graded, summed up per signal and
+                                     timeframe (PUT /api/scores/signals to save signals as they happen)
     GET /api/version                 changes when a new version is installed: open pages reload themselves
     GET /api/health                  each data source (Yahoo candles and prices, CBOE or Tastytrade options, Nasdaq
                                      earnings): up or down, when it last answered, and the last error
@@ -36,6 +38,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import market
 from .. import predictions as pred
+from .. import scores as scores_mod
 from .. import tasty as tasty_mod
 
 PKG = Path(__file__).resolve().parents[1]
@@ -68,9 +71,11 @@ def host_ok(host: str, allowed: list[str]) -> bool:
 
 def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetch_quote=market.fetch_quote,
                fetch_quotes=market.fetch_quotes, fetch_earnings_day=market.fetch_earnings_day, chain_ttl: float = 15, bars_ttl: float = 600, quote_ttl: float = 2,
-               allowed_hosts: list[str] | None = None, tasty=None, predictions_path: Path | None = None) -> FastAPI:
+               allowed_hosts: list[str] | None = None, tasty=None, predictions_path: Path | None = None,
+               scores_path: Path | None = None, grade_every: float = 0) -> FastAPI:
     """`tasty`: a tasty.Tasty client for live option chains, "auto" to log in with the saved Tastytrade setup if
-    there is one (python -m optlab.api does), or None for CBOE's delayed chains."""
+    there is one (python -m optlab.api does), or None for CBOE's delayed chains. `grade_every`: seconds between
+    gradings of the saved signals in the background (0: only when /api/scores is asked)."""
     tasty_error = None
     health = market.Health()
     fetch_bars = health.track("Yahoo candles", fetch_bars)
@@ -275,6 +280,38 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
         except pred.SlotError as exc:
             return JSONResponse({"error": str(exc)}, 409)
         return {"entry": entry}
+
+    # The signal scorecard (scores.py): the page saves each signal as it happens; the server grades them on the
+    # same cached bars the charts use, so grading adds little traffic of its own.
+    scorebook = scores_mod.Scores(scores_path or scores_mod.default_path())
+    grade_lock = threading.Lock()
+
+    def grade_scores() -> int:
+        if not grade_lock.acquire(blocking=False):
+            return 0
+        try:
+            return scores_mod.grade_open(scorebook, lambda sym, tf: bars[tf].get(sym, lambda: fetch_bars(sym, tf))[0])
+        finally:
+            grade_lock.release()
+
+    app.state.grade_scores = grade_scores
+    if grade_every > 0:
+        def grader():
+            while True:
+                time.sleep(grade_every)
+                try:
+                    grade_scores()
+                except Exception:       # a bad round must not stop the next one
+                    pass
+        threading.Thread(target=grader, name="optlab-grader", daemon=True).start()
+
+    @app.put("/api/scores/signals")
+    def scores_add(body: dict = Body(...)):
+        return scorebook.add(body.get("signals"))
+
+    @app.get("/api/scores")
+    def scores_all():
+        return scorebook.summary()
 
     @app.get("/api/version")
     def version():

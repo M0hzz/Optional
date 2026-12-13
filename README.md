@@ -204,6 +204,26 @@ optlab falls back to CBOE.
   (it used to make the server answer "Something went wrong"), and when Yahoo's batch price request fails, at most 3
   tickers are retried one by one per request (it used to retry every ticker, every 3 seconds).
 
+## Keeping score
+
+SIGNALS → SCORES grades every signal optlab makes, so you can see which ones are worth anything.
+
+- **Saved as it happens:** each square that turns green or red on the board, and each level event (test, break,
+  bounce, failed break), is saved on the server with the price, the ATR of its timeframe and what the market looked
+  like (the line's other squares, the day's change, relative volume, the level read). The server accepts a signal only
+  within a few minutes of when it happened, so nothing can be added afterwards. Changes found when you come back to
+  the page aren't saved, since their price at the time isn't known. Signals are made in the page, so only signals
+  from while optlab is open in a browser are saved.
+- **Graded the same way every time:** the target is 1 ATR in the signal's direction and the stop is 1 ATR against
+  it. The server checks which one price reached first on finer candles over the next 20 of the signal's candles. A
+  candle that reaches both counts as the stop. It does this every 5 minutes, using the candles it already keeps for
+  the charts.
+- **The baseline:** one row per signal and timeframe. It shows WIN % (targets out of targets and stops, with its 95%
+  margin) against a coin flip's 50%, the average result in R, and how far price went for and against. UP FIRST is how
+  often price went up first at those same moments, so a signal that only won because the market rose is easy to spot.
+  Under 30 graded signals a row says "too few to tell".
+- Kept in `~/.local/share/optlab/scores.json` (the newest 5000), beside the predictions.
+
 ## Live and delayed
 
 Stock prices are live everywhere: tab headers, the home page, the dock, the signal board and the trend on every
