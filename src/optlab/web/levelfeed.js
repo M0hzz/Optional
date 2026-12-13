@@ -1,20 +1,20 @@
-// The bars the level read needs for each ticker (1h and 15m for the higher timeframes, 5m and 1m for the check
-// against the short ones), downloaded at most every 25 seconds, and the read worked out from them on demand.
-import { levelRead } from "./levelread.js";
+// The bars the level read needs for each ticker, downloaded at most every 25 seconds (daily and weekly every 10
+// minutes), and the read worked out from them on demand: 1 to 30 minutes and 1 hour for the levels on each
+// timeframe and the trend, daily for the levels the timeframes share, weekly only when asked for.
+import { levelRead, levelSets, sharedWith } from "./levelread.js";
 
-const TFS = ["1h", "15m", "5m", "1m"];
-const KEY = { "1h": "h1", "15m": "m15", "5m": "m5", "1m": "m1" };
-const FRESH_MS = 25000;
+const BASE = ["1m", "5m", "15m", "30m", "1h", "1d"];
+const FRESH_MS = (tf) => (tf === "1d" || tf === "1w" ? 600000 : 25000);
 
 export function createLevelFeed(api) {
   const store = new Map();                    // "SYM|tf" -> {bars, at, err}
-  const memo = new Map();                     // SYM -> {stamp, read}
+  const memo = new Map();                     // "SYM|tf|n" -> {stamp, read}
 
-  async function refresh(syms) {
+  async function refresh(syms, extra = []) {
     const now = Date.now(), jobs = [];
-    for (const sym of syms) for (const tf of TFS) {
+    for (const sym of syms) for (const tf of new Set([...BASE, ...extra])) {
       const k = `${sym}|${tf}`, d = store.get(k);
-      if (d && now - d.at < FRESH_MS) continue;
+      if (d && now - d.at < FRESH_MS(tf)) continue;
       jobs.push(api(`/api/bars/${encodeURIComponent(sym)}?tf=${tf}`)
         .then((b) => store.set(k, { bars: b.bars, at: Date.now() }))
         .catch((e) => store.set(k, { ...(d || {}), at: Date.now(), err: e.message })));
@@ -22,22 +22,37 @@ export function createLevelFeed(api) {
     await Promise.all(jobs);
   }
 
-  // The read for a ticker at a price, or null until its bars are in (or when there isn't enough history).
-  function read(sym, price) {
+  function barsFor(sym) {
     const bars = {}, stamps = [];
-    for (const tf of TFS) {
-      const d = store.get(`${sym}|${tf}`);
-      if (d?.bars?.length) { bars[KEY[tf]] = d.bars; stamps.push(d.at); }
+    for (const [k, d] of store) {
+      const [s, tf] = k.split("|");
+      if (s === sym && d.bars?.length) { bars[tf] = d.bars; stamps.push(`${tf}:${d.at}`); }
     }
-    if (!bars.h1 || !bars.m15) return null;
-    const stamp = `${stamps.join(",")}|${price}`, hit = memo.get(sym);
+    return { bars, stamp: stamps.sort().join(",") };
+  }
+
+  // The read for a ticker at a price on a timeframe's levels (opts {tf, n}), or null until its bars are in.
+  function read(sym, price, opts = {}) {
+    const { bars, stamp: s0 } = barsFor(sym);
+    if (!bars["1h"] || !bars["15m"]) return null;
+    const key = `${sym}|${opts.tf || "1h"}|${opts.n || ""}`, stamp = `${s0}|${price}`, hit = memo.get(key);
     if (hit && hit.stamp === stamp) return hit.read;
     let r = null;
-    try { r = levelRead(bars, price); } catch (e) { console.warn("level read failed", sym, e); }
-    memo.set(sym, { stamp, read: r });
+    try { r = levelRead(bars, price, opts); } catch (e) { console.warn("level read failed", sym, e); }
+    memo.set(key, { stamp, read: r });
     return r;
   }
 
+  // Which other timeframes share each of these levels ({price, touches}, found on `tf`): for the chart.
+  function shared(sym, price, tf, levels) {
+    const { bars, stamp: s0 } = barsFor(sym);
+    if (!Object.keys(bars).length) return levels.map(() => []);
+    const key = `${sym}|sets`, stamp = `${s0}|${Math.round(price * 100)}`;
+    let hit = memo.get(key);
+    if (!hit || hit.stamp !== stamp) { hit = { stamp, read: levelSets(bars, price) }; memo.set(key, hit); }
+    return levels.map((l) => sharedWith(l, tf, hit.read, price));
+  }
+
   const error = (sym) => store.get(`${sym}|1h`)?.err || store.get(`${sym}|15m`)?.err || null;
-  return { refresh, read, error };
+  return { refresh, read, shared, error };
 }

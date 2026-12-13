@@ -12,7 +12,7 @@ const SIM_SHARE = 0.3;
 const C = {
   bg: "#050816", grid: "#151d40", axis: "#6f7ea8", text: "#dfe9ff",
   up: "#26d07c", down: "#ff4d6d", upSim: "rgba(38, 208, 124, 0.55)", downSim: "rgba(255, 77, 109, 0.55)",
-  res: "#ff8a3d", sup: "#3db8ff", strike: "#ffc531", be: "#eaf6ff",
+  res: "#ff8a3d", sup: "#3db8ff", shared: "#ffd84a", strike: "#ffc531", be: "#eaf6ff",
   vwap: "#2ee6d6", ema9: "#ffe066", ema21: "#ff7ae6", sma50: "#9db4ff", sma200: "#c9cfdf",
   poc: "#ff9f1a", va: "rgba(91, 160, 255, 0.9)", svwap: "#3d8bff", svwap1: "rgba(255, 166, 61, 0.85)", svwapUp2: "rgba(255, 77, 109, 0.7)", svwapLo2: "rgba(38, 208, 124, 0.7)",
   story: "#7dff5a", roll: "#ffffff", band: "rgba(125, 255, 90, 0.10)",
@@ -201,8 +201,15 @@ export class PriceChart {
     // levels
     for (const lv of m.levels) {
       if (lv.price < lo || lv.price > hi) continue;
-      const color = lv.kind === "R" ? C.res : C.sup;
-      g.strokeStyle = color; g.globalAlpha = lv.active ? 0.95 : 0.45; g.lineWidth = lv.active ? 1.6 : 1;
+      const color = lv.kind === "R" ? C.res : C.sup, shared = lv.shared?.length > 0;
+      if (shared) {
+        // a level other timeframes share: a gold glow behind the line, wider the more charts have it
+        g.fillStyle = C.shared; g.globalAlpha = 0.1 + 0.05 * Math.min(3, lv.shared.length);
+        const h = 3 + 2 * Math.min(3, lv.shared.length);
+        g.fillRect(x0, Y(lv.price) - h / 2, x1 - x0, h);
+        g.globalAlpha = 1;
+      }
+      g.strokeStyle = color; g.globalAlpha = lv.active || shared ? 0.95 : 0.45; g.lineWidth = lv.active ? 1.8 : shared ? 1.4 : 1;
       g.setLineDash(lv.active ? [] : [6, 5]);
       g.beginPath(); g.moveTo(x0, Y(lv.price)); g.lineTo(x1, Y(lv.price)); g.stroke();
       g.setLineDash([]); g.globalAlpha = 1;
@@ -378,7 +385,12 @@ export class PriceChart {
     // level tags on the axis
     for (const lv of m.levels) {
       if (lv.price < lo || lv.price > hi) continue;
-      this._tag(g, x1, Y(lv.price), fmt(lv.price), lv.kind === "R" ? C.res : C.sup, lv.active);
+      this._tag(g, x1, Y(lv.price), `${lv.shared?.length ? "★" : ""}${fmt(lv.price)}`, lv.kind === "R" ? C.res : C.sup, lv.active);
+      if (lv.shared?.length) {
+        // which other timeframes have it, just inside the price pane's right edge
+        const t = `★ ALSO ${lv.shared.map((x) => x.toUpperCase()).join(" · ")}`;
+        g.fillStyle = C.shared; g.fillText(t, x1 - g.measureText(t).width - 6, Y(lv.price) - 5);
+      }
     }
     if (m.strike != null && m.strike > lo && m.strike < hi) this._tag(g, x1, Y(m.strike), `K ${fmt(m.strike)}`, C.strike, false);
     // legend (top left)
@@ -387,6 +399,7 @@ export class PriceChart {
     legend.push(...legendExtra);
     if (m.frvp) legend.push(["POC", C.poc], ["VAH/VAL", C.va]);
     if (m.levels.length) legend.push(["RES", C.res], ["SUP", C.sup]);
+    if (m.levels.some((lv) => lv.shared?.length)) legend.push(["★ SHARED WITH OTHER TIMEFRAMES", C.shared]);
     for (const [label, color] of legend) { g.fillStyle = color; g.fillText(label, lx, P.top + 12 + (m.futureBars > 0 ? 14 : 0)); lx += g.measureText(label).width + 10; }
     // x axis: dates for real days, D+n for simulated ones
     g.fillStyle = C.axis;

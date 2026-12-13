@@ -154,6 +154,10 @@
             <button class="tg" data-tf="1m">1 MIN</button><button class="tg" data-tf="5m">5 MIN</button><button class="tg" data-tf="15m">15 MIN</button><button class="tg" data-tf="1h">HOUR</button>
             <button class="tg" data-tf="1d">DAY</button><button class="tg" data-tf="1w">WEEK</button>
           </div>
+          <div class="toggles" id="sb-lvtf" role="group" aria-label="Which chart's support and resistance the card under each ticker reads">
+            <span class="k">LEVELS ON</span>
+            <button class="tg" data-lvtf="5m">5 MIN</button><button class="tg" data-lvtf="15m">15 MIN</button><button class="tg" data-lvtf="30m">30 MIN</button><button class="tg" data-lvtf="1h">HOUR</button><button class="tg" data-lvtf="1d">DAY</button>
+          </div>
           <div class="toggles" role="group" aria-label="Which tickers">
             <span class="k">TICKERS FROM</span>
             <button class="tg" id="sb-src-tabs">OPEN TABS</button>
@@ -163,8 +167,9 @@
         </div>
         <div class="sb-wrap" id="sb-board"></div>
         <p class="hint" id="sb-empty" hidden>No tickers yet. Open a tab with a ticker, or turn on MONITOR &amp; CHAINS.</p>
-        <p class="hint">The card under each ticker is the level read: what price is doing at the 30-minute and 1-hour
-          support and resistance (testing, broke, bounce, failed break), the chance a test breaks (tests break about half
+        <p class="hint">The card under each ticker is the level read: what price is doing at the support and resistance
+          of the chart picked in LEVELS ON (testing, broke, bounce, failed break; ★ SHARED when other timeframes have a
+          level at the same price too), the chance a test breaks (tests break about half
           the time, so it stays between 25% and 75%), and whether the 1-15 minute trend agrees with the 30m-1h one.</p>
         <p class="hint">Each square is one indicator on that line's candles. The deeper the colour, the stronger the reading,
           measured against the ticker's own typical move per candle. VWAP: close above (green) or below (red) the 20-bar
@@ -360,7 +365,7 @@
           <div class="chart-bar">
             <div class="toggles" id="tfs" role="group" aria-label="Timeframe: the size of each candle. Indicators, the trend read and levels follow it.">
               <span class="k">TIMEFRAME</span>
-              <button class="tg" data-tf="1m">1m</button><button class="tg" data-tf="5m">5m</button><button class="tg" data-tf="15m">15m</button><button class="tg" data-tf="1h">1h</button>
+              <button class="tg" data-tf="1m">1m</button><button class="tg" data-tf="5m">5m</button><button class="tg" data-tf="15m">15m</button><button class="tg" data-tf="30m">30m</button><button class="tg" data-tf="1h">1h</button>
               <button class="tg" data-tf="1d">1D</button><button class="tg" data-tf="1w">1W</button>
             </div>
           </div>

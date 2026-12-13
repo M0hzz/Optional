@@ -13,7 +13,7 @@ from datetime import date, datetime, timezone
 CBOE_URL = "https://cdn.cboe.com/api/global/delayed_quotes/options/{}.json"
 YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{}?range={}&interval={}"
 # timeframe -> (Yahoo interval, how far back to ask, seconds a fetched copy is reused). Weekly is built from daily.
-TIMEFRAMES = {"1m": ("1m", "5d", 15), "5m": ("5m", "10d", 20), "15m": ("15m", "1mo", 30), "1h": ("60m", "6mo", 60), "1d": ("1d", "5y", 600),
+TIMEFRAMES = {"1m": ("1m", "5d", 15), "5m": ("5m", "10d", 20), "15m": ("15m", "1mo", 30), "30m": ("30m", "1mo", 45), "1h": ("60m", "6mo", 60), "1d": ("1d", "5y", 600),
               "1w": ("1d", "5y", 600)}
 OCC_RE = re.compile(r"^(?P<root>.+?)(?P<exp>\d{6})(?P<cp>[CP])(?P<strike>\d{8})$")
 YAHOO_QUOTE_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{}?range=5d&interval=1d"
@@ -130,23 +130,23 @@ def parse_chain(payload: dict, today: date | None = None) -> dict:
 
 def fetch_bars(symbol: str, tf: str = "1d", get=_get) -> list[dict]:
     """Price bars from Yahoo, oldest first: [{'d', 'o', 'h', 'l', 'c', 'v'}].
-    tf: 5m (10 days back), 15m (a month), 1h (6 months), 1d (5 years) or 1w (5 years, built from the daily bars).
+    tf: 1m (5 days back), 5m (10 days), 15m and 30m (a month), 1h (6 months), 1d (5 years) or 1w (5 years, built from the daily bars).
     'd' is the date for daily and weekly bars, and the exchange's local date and time ("2026-11-11T09:35") for
     intraday ones. Regular trading hours only."""
     sym = clean_symbol(symbol)
     if tf not in TIMEFRAMES:
-        raise MarketError("Timeframe must be 5m, 15m, 1h, 1d or 1w.")
+        raise MarketError("Timeframe must be 1m, 5m, 15m, 30m, 1h, 1d or 1w.")
     interval, back, _ = TIMEFRAMES[tf]
     r = get(YAHOO_URL.format(YAHOO_INDEX.get(sym, sym.replace(".", "-")), back, interval))
     if r.status_code != 200:
         raise MarketError(f"No price history for {sym} right now (HTTP {r.status_code}).")
-    intraday = tf in ("1m", "5m", "15m", "1h")
+    intraday = tf in ("1m", "5m", "15m", "30m", "1h")
     try:
         res = r.json()["chart"]["result"][0]
         q = res["indicators"]["quote"][0]
         zone = _zone(res["meta"].get("exchangeTimezoneName")) if intraday else timezone.utc
         stamps = list(res["timestamp"])
-        step = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}.get(tf)
+        step = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600}.get(tf)
         if step and len(stamps) >= 2 and stamps[-1] - stamps[-2] < step:
             stamps = stamps[:-1]            # Yahoo adds a "price right now" row off the bar grid: not a bar
         out = []

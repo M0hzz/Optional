@@ -69,15 +69,18 @@ test("the read: levels from 1-hour bars, events on 30-minute bars, odds when tes
     const t = d * 26 + k, c = Math.max(99.68, 106 - t * 0.05);
     m15.push({ d: `2026-12-${pad(1 + d)}T${pad(Math.floor((570 + 15 * k) / 60))}:${pad((570 + 15 * k) % 60)}`, o: c + 0.03, h: c + 0.1, l: c - 0.1, c, v: 1000 });
   }
-  const r = LR.levelRead({ h1, m15 }, 99.68);
+  const r = LR.levelRead({ "1h": h1, "15m": m15 }, 99.68);
   assert.ok(r, "a read");
   assert.ok(r.event, JSON.stringify({ s: r.support, res: r.resistance }));
   assert.equal(r.event.kind, "support-test");
   assert.ok(r.odds.chance >= 25 && r.odds.chance <= 75);
   assert.ok(r.odds.reasons.length > 0);
-  assert.match(r.note, /^TESTING SUPPORT \d+\.\d\d: \d+% chance it breaks/);
+  assert.match(r.note, /^TESTING SUPPORT \d+\.\d\d( \(also a level on [^)]+\))?: \d+% chance it breaks/);
   assert.match(r.note, /30m–1h trend/);
-  assert.equal(LR.levelRead({ h1: h1.slice(0, 10), m15 }, 100), null, "not enough 1-hour history");
+  assert.equal(LR.levelRead({ "1h": h1.slice(0, 10), "15m": m15 }, 100), null, "not enough 1-hour history");
+  assert.equal(r.tf, "1h"); assert.equal(r.watch, "30m");
+  // the same bars read on 15-minute levels: its own levels, watched on 5-minute bars (none here: no read)
+  assert.equal(LR.levelRead({ "1h": h1, "15m": m15 }, 99.68, { tf: "15m" }), null);
 });
 
 test("odds stay modest: every reason at once still lands inside the range, and the words follow the chance", async () => {
@@ -90,4 +93,21 @@ test("odds stay modest: every reason at once still lands inside the range, and t
   assert.equal(oddsWord(60), "leans break");
   assert.equal(oddsWord(50), "about even");
   assert.equal(oddsWord(40), "leans hold");
+});
+
+test("shared levels: real levels (2+ touches each) on another timeframe within 0.15%", () => {
+  const sets = { "15m": { levels: [{ price: 100, touches: 2 }, { price: 103, touches: 1 }] }, "1h": { levels: [{ price: 100.12, touches: 3 }] },
+                 "1d": { levels: [{ price: 100.4, touches: 4 }, { price: 103.05, touches: 2 }] } };
+  assert.deepEqual(LR.sharedWith({ price: 100, touches: 2 }, "15m", sets), ["1h"]);       // daily 0.4 away: past 0.15%
+  assert.deepEqual(LR.sharedWith({ price: 103, touches: 1 }, "15m", sets), [], "one touch: not a real level yet");
+  assert.deepEqual(LR.sharedWith({ price: 100.12, touches: 3 }, "1h", sets), ["15m"]);    // both ways
+  assert.deepEqual(LR.sharedWith({ price: 103.05, touches: 2 }, "1d", sets), [], "the 15m level there has one touch");
+  assert.deepEqual(LR.sharedWith({ price: 101.5, touches: 5 }, "15m", sets), []);
+});
+
+test("a break is confirmed only by a finished bar of the levels' timeframe", () => {
+  const h = [{ d: "2026-12-01T09:30", c: 1 }, { d: "2026-12-01T10:30", c: 2 }, { d: "2026-12-01T11:30", c: 3 }];
+  assert.equal(LR.lastClosed(h, "1h", "2026-12-01T12:00").c, 2);           // the 11:30 bar is still forming
+  assert.equal(LR.lastClosed(h, "1h", "2026-12-01T12:30").c, 3);
+  assert.equal(LR.lastClosed([{ d: "2026-11-30", c: 9 }, { d: "2026-12-01", c: 8 }], "1d", "2026-12-01T15:00").c, 9);
 });

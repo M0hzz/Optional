@@ -18,11 +18,12 @@ export const TF_RANGES = {
   "1m": { set: { "1H": 60, "3H": 180, "1D": 390, "2D": 780, "5D": 1950 }, start: "1D" },
   "5m": { set: { "1D": 78, "2D": 156, "5D": 390, "10D": 780 }, start: "2D" },
   "15m": { set: { "2D": 52, "5D": 130, "10D": 260, "1M": 546 }, start: "5D" },
+  "30m": { set: { "2D": 26, "5D": 65, "10D": 130, "1M": 273 }, start: "10D" },
   "1h": { set: { "5D": 35, "1M": 147, "3M": 441, "6M": 882 }, start: "1M" },
   "1d": { set: RANGES, start: "6M" },
   "1w": { set: { "6M": 26, "1Y": 52, "2Y": 104, "5Y": 260 }, start: "1Y" },
 };
-export const TF_LABEL = { "1m": "1 MIN", "5m": "5 MIN", "15m": "15 MIN", "1h": "1 HOUR", "1d": "DAILY", "1w": "WEEKLY" };
+export const TF_LABEL = { "1m": "1 MIN", "5m": "5 MIN", "15m": "15 MIN", "30m": "30 MIN", "1h": "1 HOUR", "1d": "DAILY", "1w": "WEEKLY" };
 export const rangeBars = (tf, label) => { const r = TF_RANGES[tf] || TF_RANGES["1d"]; return r.set[label] ?? r.set[r.start]; };
 
 export function atr(bars, n = 14) {
@@ -50,7 +51,7 @@ export function swings(bars, k) {
 
 // minTolPct: the least two swing points must differ by (as a fraction of the price) to be separate levels.
 // Daily bars use 0.4%; intraday charts pass less (TF_TOL) so levels a few cents apart stay separate.
-export const TF_TOL = { "1m": 0.0006, "5m": 0.001, "15m": 0.0015, "1h": 0.0025, "1d": 0.004, "1w": 0.006 };
+export const TF_TOL = { "1m": 0.0006, "5m": 0.001, "15m": 0.0015, "30m": 0.002, "1h": 0.0025, "1d": 0.004, "1w": 0.006 };
 
 export function findLevels(bars, lookback, price, max = 4, minTolPct = 0.004) {
   const sub = bars.slice(-Math.max(lookback, 10));

@@ -12,22 +12,29 @@ Pick a call or put straight from the live option chain, then pull levers and pla
    UPTREND; the same in red a DOWNTREND; otherwise MIXED. The same cards read the simulated bars as a scenario plays,
    and the events under the chart are those indicators firing (VWAP, EMA 9 and S-VWAP crosses, ±2σ stretches, breaks out
    of the value area, new zones).
+   **Support and resistance follow the timeframe:** a 15-minute chart has its own levels, different from the 30-minute
+   or 1-hour chart's (swing highs and lows on that timeframe's own candles, over its RANGE). A level that another
+   timeframe has too (5m, 15m, 30m, 1h or daily) is marked ★ SHARED: a gold band behind the line on the chart, "★ ALSO
+   15M · 1H" beside it, and a star on its chip. Shared means both are real levels (touched 2 or more times on each
+   chart) within 0.15% of each other; looser rules starred half of all prices, which meant nothing. In the backtest
+   shared levels broke about as often as the rest, so the star says the charts agree on the level, not that it holds.
    **The level read** sits above the TREND cards (and in the deck once a contract is picked), and under each ticker on
-   the signal board: one note about what price is doing at support and resistance, decided on the 30-minute and 1-hour
-   bars only. Levels come from 1-hour swing highs and lows over the last month; what price does at them is watched on
-   30-minute bars over the last 4 hours. It says one of TESTING SUPPORT, SUPPORT BROKE, SUPPORT BOUNCE, TESTING
-   RESISTANCE, RESISTANCE BROKEN or RESISTANCE BREAK FAILED (or BETWEEN LEVELS, with the nearest of each). A break says
-   CONFIRMED 1H once the 1-hour bar closes beyond it too, 30M ONLY until then. A test (or the nearest level, between
-   them) gets a chance of breaking, with the reasons for and against. Those odds are deliberately modest: checked
-   walk-forward on a month of bars for 47 tickers (about 2,300 tests, `node scripts/level_backtest.mjs` with optlab
-   running), tests broke about 47% of the time, and the few things that moved that (price already outside the 1-hour
-   value area, a quiet session, the 1-hour trend pointing away) moved it by 5-10 points. So the chance stays between
-   25% and 75%, read as LEANS BREAK, ABOUT EVEN or LEANS HOLD. The 1-15 minute lines are only a check: when they lean the
-   other way the note calls it a pullback (or a bounce) until the 30-minute bars turn too. Each new level event goes in
-   the alert log (filter LEVELS) and pops a toast.
+   the signal board (LEVELS ON picks the timeframe there): one note about what price is doing at that timeframe's
+   support and resistance. What price does at them is watched on the next finer candles (1h levels on 30m, 30m on 15m,
+   15m on 5m, 5m on 1m, daily on 1h) over their last 8. It says one of TESTING SUPPORT, SUPPORT BROKE, SUPPORT BOUNCE,
+   TESTING RESISTANCE, RESISTANCE BROKEN or RESISTANCE BREAK FAILED (or BETWEEN LEVELS, with the nearest of each). A
+   break says CONFIRMED 1H (or 15M, 30M...) once a finished candle of the levels' own timeframe closes beyond it, and
+   30M ONLY (the finer one) until then. A test (or the nearest level, between them) gets a chance of breaking, with
+   the reasons for and against. Those odds are deliberately modest: checked walk-forward
+   (`node scripts/level_backtest.mjs --tf 1h` with optlab running), tests broke 41-51% of the time depending on the
+   timeframe, and the few things that moved that (price already outside the value area, a quiet session, the 1-hour
+   trend pointing away) moved it by 5-10 points on 30m and 1h levels and not at all on 15m. So the chance stays between
+   25% and 75%, read as LEANS BREAK, ABOUT EVEN or LEANS HOLD. The trend that leads is always 30m-1h; the 1-15 minute
+   lines are only a check: when they lean the other way the note calls it a pullback (or a bounce) until the 30-minute
+   bars turn too. Each new level event goes in the alert log (filter LEVELS) and pops a toast.
 5. **Hit a what-if:** resistance breaks, rejected at resistance, support breaks, bounce off support, volume spike up or down, chop, IV crush. Press PLAY to watch one roll of it, or REROLL for another. The band shows where 8 of 10 rolls land, and the odds show how 300 rolls of that scenario end.
 
-**Timeframes:** each tab's chart can run on 1-minute, 5-minute, 15-minute, 1-hour, daily or weekly candles. Indicators, the trend read and the support and resistance levels follow the timeframe, and on an intraday one a scenario plays out over hours. The home page has the same choice, so every watched symbol, chain and position can show its weekly or intraday trend.
+**Timeframes:** each tab's chart can run on 1-minute, 5-minute, 15-minute, 30-minute, 1-hour, daily or weekly candles. Indicators, the trend read and the support and resistance levels follow the timeframe, and on an intraday one a scenario plays out over hours. The home page has the same choice, so every watched symbol, chain and position can show its weekly or intraday trend.
 
 **Volume:** every ticker shows VOL 1.8× in its tab header, on the home monitor and in the dock: today's volume against
 what that stock normally trades by this time of day (the median of its last 10 sessions at each 5-minute slot, so a busy

@@ -304,7 +304,7 @@ export function withPrice(bars, price) {
 // Simulated closes as bars after the real ones, so the board can read a simulated future: each opens at the close
 // before it, its volume is the recent median times `volMult`, and its time is the next bar's (intraday: the next
 // session's 09:30 after 16:00; daily: the next weekday; weekly: a week on).
-const STEP_MIN = { "1m": 1, "5m": 5, "15m": 15, "1h": 60 };
+const STEP_MIN = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };
 export function extendBars(bars, closes, tf, volMult = 1) {
   if (!closes.length || !bars.length) return bars;
   const vols = bars.slice(-20).map((b) => b.v || 0).sort((a, b) => a - b), v = (vols[vols.length >> 1] || 0) * volMult;

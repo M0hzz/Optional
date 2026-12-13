@@ -608,3 +608,9 @@ table.scan-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .lr-wait { font-size: 11px; color: var(--dim); }
 .sb .lr-cell { padding: 6px 0 2px !important; }
 .sb .lr-cell .lr { margin: 0; max-width: 760px; }
+.lvl.shared { box-shadow: inset 0 0 0 1px rgba(255, 216, 74, 0.55); }
+.lvl.shared b { color: #ffd84a; }
+.lr-tf { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; color: var(--dim); }
+.lr-shared { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; padding: 2px 6px; border-radius: 3px; color: #050816; background: #ffd84a; box-shadow: 0 0 10px rgba(255, 216, 74, 0.45); }
+.lr-tfs { display: inline-flex; gap: 4px; margin-left: 6px; }
+.lr-tfs .tg { padding: 1px 6px; font-size: 9px; }

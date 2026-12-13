@@ -26,7 +26,7 @@ const PERIODS = { "1h": ["LAST HOUR", 3600e3], today: ["TODAY", null], "7d": ["7
 const TFS = ["1m", "5m", "15m", "1h", "1d", "1w"];
 const ROW_LABEL = { "1m": "1 MIN", "5m": "5 MIN", "15m": "15 MIN", "30m": "30 MIN", "1h": "HOUR", "1d": "DAY", "1w": "WEEK" };
 const LOG_TFS = ["1m", "5m", "15m", "30m", "1h", "1d", "1w"];
-const INTRADAY = new Set(["1m", "5m", "15m", "1h"]);
+const INTRADAY = new Set(["1m", "5m", "15m", "30m", "1h"]);
 const WORD = { 1: "GREEN", "-1": "RED", 0: "NEUTRAL" };
 // a square's name (entries logged under squares no longer on the board keep their old key)
 const OLD = { trend: "TREND", short: "EMA 9/21", medium: "SMA 50", long: "SMA 200" };
@@ -46,7 +46,7 @@ export function filterLog(log, f, now = Date.now()) {
 
 export function createSignals(app) {
   const { $, api } = app;
-  let cfg = { rows: ["1d", "1w"], tabs: true, monitor: false, positionsOnly: false, notify: false, neutral: false, ...load(CFG_KEY, {}) };
+  let cfg = { levelTf: "1h", rows: ["1d", "1w"], tabs: true, monitor: false, positionsOnly: false, notify: false, neutral: false, ...load(CFG_KEY, {}) };
   cfg.rows = cfg.rows.filter((t) => TFS.includes(t));
   if (!cfg.rows.length) cfg.rows = ["1d", "1w"];
   let log = load(LOG_KEY, []);
@@ -143,10 +143,10 @@ export function createSignals(app) {
     for (const sym of syms) {
       const r = levelOf(sym), e = r?.event;
       if (!r) continue;
-      const id = `${sym}|level`, prev = states[id], now = e ? `${e.kind}@${e.level.toFixed(2)}` : "none";
+      const id = `${sym}|level|${cfg.levelTf}`, prev = states[id], now = e ? `${e.kind}@${e.level.toFixed(2)}` : "none";
       if (prev !== undefined && prev !== now && e) {
         const to = TONE[e.kind];
-        fresh.push({ t: Date.now(), sym, tf: "30m", key: "level", kind: e.kind, level: e.level, word: e.word,
+        fresh.push({ t: Date.now(), sym, tf: cfg.levelTf, key: "level", shared: e.shared || [], kind: e.kind, level: e.level, word: e.word,
                      chance: r.odds?.chance ?? null, confirmed: !!e.confirmed, from: 0, to, s: to * 0.6 || 0.1, text: r.note,
                      late: !firstLook.has(id), row: {} });
         changed.add(id);
@@ -165,9 +165,9 @@ export function createSignals(app) {
     notify(shown);
   }
 
-  const levelOf = (sym) => app.levels?.read(sym, quotes.get(sym)?.price) ?? null;
+  const levelOf = (sym) => app.levels?.read(sym, quotes.get(sym)?.price, { tf: cfg.levelTf }) ?? null;
   // what a level entry says in one line: "TESTING SUPPORT 512.40 · 62% break"
-  const levelLine = (e) => `${e.word} ${e.level.toFixed(2)}${e.chance != null && e.kind.endsWith("test") ? ` · ${e.chance}% chance it breaks` : ""}${e.kind.endsWith("broke") ? (e.confirmed ? " · confirmed 1h" : " · 30m only") : ""}`;
+  const levelLine = (e) => `${e.word} ${e.level.toFixed(2)}${e.shared?.length ? ` ★ shared ${e.shared.join("·")}` : ""}${e.chance != null && e.kind.endsWith("test") ? ` · ${e.chance}% chance it breaks` : ""}${e.kind.endsWith("broke") ? (e.confirmed ? " · confirmed 1h" : " · 30m only") : ""}`;
   const lineOf = (e) => (e.key === "level" ? levelLine(e) : `${labelOf(e.key)} turned ${WORD[e.to]}`);
   const tag = (e) => { const s = el("span", `sq lv ${e.to > 0 ? "g" : e.to < 0 ? "r" : "w"}`); s.style.setProperty("--a", "0.9"); s.append(el("i", "", e.to > 0 ? "▲" : e.to < 0 ? "▼" : "◆")); return s; };
 
@@ -316,6 +316,7 @@ export function createSignals(app) {
   function renderControls() {
     for (const b of $("sb-tfs").children) if (b.dataset.tf) b.setAttribute("aria-pressed", cfg.rows.includes(b.dataset.tf));
     for (const [id, k] of [["sb-src-tabs", "tabs"], ["sb-src-mon", "monitor"], ["sb-pos-only", "positionsOnly"]]) $(id).setAttribute("aria-pressed", !!cfg[k]);
+    for (const b of $("sb-lvtf").children) if (b.dataset.lvtf) b.setAttribute("aria-pressed", b.dataset.lvtf === cfg.levelTf);
     const perm = typeof Notification === "undefined" ? "unsupported" : Notification.permission;
     $("sb-notify").setAttribute("aria-pressed", cfg.notify && perm === "granted");
     $("sb-notify").title = perm === "unsupported" ? "This browser can't show notifications"
@@ -369,6 +370,10 @@ export function createSignals(app) {
       if (!cfg.rows.length) cfg.rows = [tf];
       save(); render(); refresh();
     });
+  }
+  for (const b of $("sb-lvtf").children) {
+    if (!b.dataset.lvtf) continue;
+    b.addEventListener("click", () => { cfg.levelTf = b.dataset.lvtf; save(); render(); refresh(); });
   }
   $("sb-log-reset").addEventListener("click", () => { filter = { ...NO_FILTER, turned: ["g", "r", ...(cfg.neutral ? ["w"] : [])] }; saveFilter(); renderLog(); });
   for (const [id, k] of [["sb-src-tabs", "tabs"], ["sb-src-mon", "monitor"], ["sb-pos-only", "positionsOnly"]]) {

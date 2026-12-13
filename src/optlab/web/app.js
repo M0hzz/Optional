@@ -6,6 +6,7 @@ import { createHome } from "./home.js";
 import { createSignals } from "./signals.js";
 import { createLevelFeed } from "./levelfeed.js";
 import { levelCard } from "./levelui.js";
+import { tfShort } from "./levelread.js";
 import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
 import * as DC from "./decide.js";
@@ -28,6 +29,7 @@ const TF_UNIT = {
   "1m": { spd: 390, spb: 1, intraday: true, min: 1, hStep: 15, hDef: 60, hMax: 390, word: "BAR" },
   "5m": { spd: 78, spb: 1, intraday: true, min: 5, hStep: 6, hDef: 24, hMax: 156, word: "BAR" },
   "15m": { spd: 26, spb: 1, intraday: true, min: 15, hStep: 2, hDef: 8, hMax: 52, word: "BAR" },
+  "30m": { spd: 13, spb: 1, intraday: true, min: 30, hStep: 1, hDef: 6, hMax: 39, word: "BAR" },
   "1h": { spd: 6.5, spb: 1, intraday: true, min: 60, hStep: 1, hDef: 7, hMax: 33, word: "BAR" },
   "1d": { spd: 8, spb: 8, word: "DAY" },
   "1w": { spd: 8, spb: 56, word: "WEEK" },
@@ -685,15 +687,23 @@ function renderTab() {
 let levelFeed = null, levelBusy = false;
 function renderLevelRead() {
   if (view !== "tab" || !st?.sym || !levelFeed) return;
-  const r = levelFeed.read(st.sym, st.spot), err = levelFeed.error(st.sym);
+  const r = levelFeed.read(st.sym, st.spot, { tf: st.tf, n: LV.rangeBars(st.tf, st.range) }), err = levelFeed.error(st.sym);
   for (const id of ["lr-pick", "lr-deck"]) $(id)?.replaceChildren(levelCard(r, { error: err, compact: id === "lr-deck" }));
   if (!r && !err) pollLevelRead();      // a tab just opened: fetch now rather than at the next 20 s tick
 }
 async function pollLevelRead() {
   if (levelBusy || document.hidden || view !== "tab" || !st?.sym || !levelFeed) return;
   levelBusy = true;
-  try { await levelFeed.refresh([st.sym]); } finally { levelBusy = false; }
+  const t = st;
+  try { await levelFeed.refresh([t.sym], t.tf === "1w" ? ["1w"] : []); } finally { levelBusy = false; }
+  if (t !== st) return;
   renderLevelRead();
+  if (!$("deck").hidden) { renderLevelChips(); drawChart(chartSeries()); }     // the shared levels' stars
+}
+// Which other timeframes share each of the tab's levels (levelfeed.js), keyed by price.
+function sharedOf(list) {
+  if (!levelFeed || !st?.sym || !st.lv) return list.map(() => []);
+  return levelFeed.shared(st.sym, st.spot, st.tf, list);
 }
 
 function showLive(d) {
@@ -1188,10 +1198,11 @@ function drawChart(view) {
   const levels = [];
   for (const [list, kind, active] of [[st.lv?.resistance || [], "R", r], [st.lv?.support || [], "S", sp]]) {
     let found = false;
-    for (const x of list) {
+    const sh = sharedOf(list);
+    for (const [i, x] of list.entries()) {
       const on = Math.abs(x.price - active) < 1e-6;
       found ||= on;
-      levels.push({ price: x.price, kind, active: on, touches: x.touches });
+      levels.push({ price: x.price, kind, active: on, touches: x.touches, shared: sh[i] });
     }
     if (!found && isFinite(active)) levels.push({ price: active, kind, active: true, touches: 0 });
   }
@@ -1260,7 +1271,7 @@ async function setTimeframe(tf) {
 function renderLevelChips() {
   const box = (id, list, kind) => {
     const active = parseFloat(kind === "R" ? st.levelR : st.levelS), auto = kind === "R" ? st.autoR : st.autoS;
-    const el = $(id);
+    const el = $(id), sh = sharedOf(list);
     el.replaceChildren(...list.map((x, i) => {
       const b = document.createElement("button");
       b.className = `lvl ${kind === "R" ? "res" : "sup"}`;
@@ -1269,6 +1280,12 @@ function renderLevelChips() {
       b.firstChild.textContent = `${kind}${i + 1} ${x.price.toFixed(2)}`;
       b.lastChild.textContent = `${x.touches} touch${x.touches === 1 ? "" : "es"} · ${pct(100 * (x.price / st.spot - 1), 1)}`;
       b.title = `Use ${x.price.toFixed(2)} as the ${kind === "R" ? "resistance" : "support"} the scenarios aim at`;
+      if (sh[i].length) {
+        b.classList.add("shared");
+        b.firstChild.textContent = `★ ${b.firstChild.textContent}`;
+        b.lastChild.textContent += ` · also ${sh[i].map(tfShort).join(" ")}`;
+        b.title += `. A level on the ${sh[i].map(tfShort).join(", ")} chart${sh[i].length > 1 ? "s" : ""} too.`;
+      }
       b.addEventListener("click", () => {
         if (kind === "R") { st.levelR = String(x.price); st.autoR = i === 0; } else { st.levelS = String(x.price); st.autoS = i === 0; }
         stopPlay(); st.roll = null; rebuildScenario(); saveTabs(); renderTab();

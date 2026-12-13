@@ -14,7 +14,7 @@ import * as R from "./rel.js";
 
 const KEY = "optlab-sim-watch-v1";
 const MAX_SYMBOLS = 24;
-const INTRADAY = new Set(["1m", "5m", "15m", "1h"]);
+const INTRADAY = new Set(["1m", "5m", "15m", "30m", "1h"]);
 const clean = (s) => String(s || "").trim().toUpperCase().replace(/[-/ ]/g, ".").replace(/[^A-Z0-9.]/g, "").slice(0, 8);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 

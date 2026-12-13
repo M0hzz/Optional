@@ -6,7 +6,7 @@ import * as TL from "./timelapse.js";
 const KEY = "optlab-sim-timelapse-v1";
 const TFS = ["1m", "5m", "15m", "1h", "1d", "1w"];
 const TF_NAME = { "1m": "1 MIN", "5m": "5 MIN", "15m": "15 MIN", "1h": "HOUR", "1d": "DAY", "1w": "WEEK" };
-const TF_MIN = { "1m": 1, "5m": 5, "15m": 15, "1h": 60 };
+const TF_MIN = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };
 const WORD = { 1: "GREEN", "-1": "RED", 0: "WHITE" };
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
