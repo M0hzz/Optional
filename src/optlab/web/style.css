@@ -614,3 +614,19 @@ table.scan-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .lr-shared { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; padding: 2px 6px; border-radius: 3px; color: #050816; background: #ffd84a; box-shadow: 0 0 10px rgba(255, 216, 74, 0.45); }
 .lr-tfs { display: inline-flex; gap: 4px; margin-left: 6px; }
 .lr-tfs .tg { padding: 1px 6px; font-size: 9px; }
+
+/* ---------------------------------------------------------------- long-term levels (DAY LEVELS, WEEK LEVELS) */
+.toggles .tg[hidden] { display: none; }
+.tg.dlv[aria-pressed="true"] { border-color: #c77dff; color: #c77dff; box-shadow: 0 0 10px rgba(199, 125, 255, 0.35); }
+.tg.wlv[aria-pressed="true"] { border-color: #f2f4ff; color: #f2f4ff; box-shadow: 0 0 10px rgba(242, 244, 255, 0.3); }
+.lt-box { margin: 10px 0 4px; padding: 8px 10px; background: #050816; border: 2px solid var(--grid); border-radius: 3px; }
+.lt-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-bottom: 6px; }
+.lt { width: 100%; border-collapse: collapse; font-size: 11px; }
+.lt td { padding: 3px 6px; border-top: 1px solid rgba(255, 255, 255, 0.05); white-space: nowrap; }
+.lt td:first-child { font-weight: 800; letter-spacing: 0.06em; font-size: 10px; border-left: 3px solid; }
+.lt tr.lt-d td:first-child { color: #c77dff; border-left-color: #c77dff; }
+.lt tr.lt-w td:first-child { color: #f2f4ff; border-left-color: #f2f4ff; }
+.lt tr.res td:nth-child(3) { color: #ff8a3d; } .lt tr.sup td:nth-child(3) { color: #3db8ff; }
+.lt td:nth-child(5) { color: var(--dim); } .lt td:nth-child(6) { color: #ffd84a; font-size: 10px; }
+.lt tr.lt-now td { color: var(--lime); font-weight: 800; letter-spacing: 0.08em; text-align: center; border-top: 1px dashed var(--lime); border-bottom: 1px dashed var(--lime); }
+@media (max-width: 640px) { .lt td:nth-child(6) { display: none; } .lt td { padding: 3px 3px; } }

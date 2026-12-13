@@ -12,7 +12,7 @@ const SIM_SHARE = 0.3;
 const C = {
   bg: "#050816", grid: "#151d40", axis: "#6f7ea8", text: "#dfe9ff",
   up: "#26d07c", down: "#ff4d6d", upSim: "rgba(38, 208, 124, 0.55)", downSim: "rgba(255, 77, 109, 0.55)",
-  res: "#ff8a3d", sup: "#3db8ff", shared: "#ffd84a", strike: "#ffc531", be: "#eaf6ff",
+  res: "#ff8a3d", sup: "#3db8ff", shared: "#ffd84a", day: "#c77dff", week: "#f2f4ff", strike: "#ffc531", be: "#eaf6ff",
   vwap: "#2ee6d6", ema9: "#ffe066", ema21: "#ff7ae6", sma50: "#9db4ff", sma200: "#c9cfdf",
   poc: "#ff9f1a", va: "rgba(91, 160, 255, 0.9)", svwap: "#3d8bff", svwap1: "rgba(255, 166, 61, 0.85)", svwapUp2: "rgba(255, 77, 109, 0.7)", svwapLo2: "rgba(38, 208, 124, 0.7)",
   story: "#7dff5a", roll: "#ffffff", band: "rgba(125, 255, 90, 0.10)",
@@ -214,6 +214,20 @@ export class PriceChart {
       g.beginPath(); g.moveTo(x0, Y(lv.price)); g.lineTo(x1, Y(lv.price)); g.stroke();
       g.setLineDash([]); g.globalAlpha = 1;
     }
+    // the daily and weekly levels (DAY LEVELS, WEEK LEVELS): long dashes across the whole chart, named at the left
+    // in view: inside the price range and clear of the legend rows at the top; otherwise pinned to an edge (below)
+    const inView = (lv) => lv.price >= lo && lv.price <= hi && Y(lv.price) > P.top + 30 && Y(lv.price) < P.bot - 4;
+    this._llIn = inView;
+    for (const lv of m.longLevels || []) {
+      if (!inView(lv)) continue;
+      const wk = lv.tf === "1w", y = Y(lv.price);
+      g.strokeStyle = wk ? C.week : C.day; g.globalAlpha = 0.85; g.lineWidth = wk ? 2.2 : 1.6; g.setLineDash(wk ? [16, 5] : [10, 4]);
+      g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+      const t = `${lv.both ? "WEEK+DAY" : wk ? "WEEK" : "DAY"} ${lv.kind === "R" ? "RES" : "SUP"} ${fmt(lv.price)} ${lv.pct >= 0 ? "+" : "−"}${Math.abs(lv.pct).toFixed(1)}% · ${lv.between ? `${lv.between} in the way` : "clear path"}`;
+      const ty = y - 5;
+      g.fillStyle = "rgba(5, 8, 22, 0.75)"; g.fillRect(x0 + 4, ty - 10, g.measureText(t).width + 8, 13);
+      g.fillStyle = wk ? C.week : C.day; g.fillText(t, x0 + 8, ty);
+    }
     for (const [v, color, dash] of [[m.strike, C.strike, [2, 3]], [m.breakeven, C.be, [8, 4]]]) {
       if (v == null || v < lo || v > hi) continue;
       g.strokeStyle = color; g.globalAlpha = 0.7; g.setLineDash(dash); g.lineWidth = 1;
@@ -393,6 +407,20 @@ export class PriceChart {
       }
     }
     if (m.strike != null && m.strike > lo && m.strike < hi) this._tag(g, x1, Y(m.strike), `K ${fmt(m.strike)}`, C.strike, false);
+    // long-term levels: a tag on the axis when in view; pinned to the top or bottom edge, with how far, when not
+    const ll = m.longLevels || [];
+    for (const lv of ll) if (this._llIn(lv)) this._tag(g, x1, Y(lv.price), `${lv.tf === "1w" ? "W" : "D"} ${fmt(lv.price)}`, lv.tf === "1w" ? C.week : C.day, false);
+    const mid = (lo + hi) / 2;
+    const off = (above) => ll.filter((lv) => !this._llIn(lv) && (above ? lv.price > mid : lv.price < mid)).sort((a, b) => (above ? a.price - b.price : b.price - a.price)).slice(0, 2);
+    for (const [above, list] of [[true, off(true)], [false, off(false)]]) {
+      list.forEach((lv, i) => {
+        const t = `${above ? "▲" : "▼"} ${lv.both ? "WEEK+DAY" : lv.tf === "1w" ? "WEEK" : "DAY"} ${lv.kind === "R" ? "RES" : "SUP"} ${fmt(lv.price)} ${lv.pct >= 0 ? "+" : "−"}${Math.abs(lv.pct).toFixed(1)}% · ${lv.between ? `${lv.between} in the way` : "clear path"}`;
+        const w = g.measureText(t).width + 10, x = x1 - w - 4, y = above ? P.top + 30 + i * 16 : P.bot - 8 - i * 16;
+        g.fillStyle = "rgba(5, 8, 22, 0.85)"; g.fillRect(x, y - 11, w, 14);
+        g.strokeStyle = lv.tf === "1w" ? C.week : C.day; g.lineWidth = 1; g.strokeRect(x, y - 11, w, 14);
+        g.fillStyle = lv.tf === "1w" ? C.week : C.day; g.fillText(t, x + 5, y);
+      });
+    }
     // legend (top left)
     let lx = x0 + 6;
     const legend = [...overlays.filter((o) => o[3]).map((o) => [o[3], o[1]])];
@@ -400,6 +428,8 @@ export class PriceChart {
     if (m.frvp) legend.push(["POC", C.poc], ["VAH/VAL", C.va]);
     if (m.levels.length) legend.push(["RES", C.res], ["SUP", C.sup]);
     if (m.levels.some((lv) => lv.shared?.length)) legend.push(["★ SHARED WITH OTHER TIMEFRAMES", C.shared]);
+    if (ll.some((lv) => lv.tf === "1d")) legend.push(["DAY LEVELS", C.day]);
+    if (ll.some((lv) => lv.tf === "1w")) legend.push(["WEEK LEVELS", C.week]);
     for (const [label, color] of legend) { g.fillStyle = color; g.fillText(label, lx, P.top + 12 + (m.futureBars > 0 ? 14 : 0)); lx += g.measureText(label).width + 10; }
     // x axis: dates for real days, D+n for simulated ones
     g.fillStyle = C.axis;

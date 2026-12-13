@@ -18,6 +18,14 @@ Pick a call or put straight from the live option chain, then pull levers and pla
    15M · 1H" beside it, and a star on its chip. Shared means both are real levels (touched 2 or more times on each
    chart) within 0.15% of each other; looser rules starred half of all prices, which meant nothing. In the backtest
    shared levels broke about as often as the rest, so the star says the charts agree on the level, not that it holds.
+   **DAY LEVELS and WEEK LEVELS** (chart toggles, off at first) put the daily and weekly chart's support and resistance
+   on a shorter chart: long purple dashes for daily, heavier white ones for weekly, named with how far they are and how
+   many of this chart's own levels are in the way ("WEEK RES 716.6 +1.6% · 4 in the way", or "clear path"). One that is
+   off the visible chart is pinned to its top or bottom edge with the same line. A daily and weekly level at the same
+   price shows once, as WEEK+DAY. Under the level chips, LONG-TERM LEVELS lists them around ▶ NOW: price, distance,
+   distance in daily ranges (daily ATR: 1.0× is a typical day's move), how many of this chart's levels are in the way,
+   and ◆ when this chart has a level there too. Daily levels come from the last 6 months of daily candles, weekly from
+   the last 2 years; the toggle hides itself on a chart that is already daily (or weekly).
    **The level read** sits above the TREND cards (and in the deck once a contract is picked), and under each ticker on
    the signal board (LEVELS ON picks the timeframe there): one note about what price is doing at that timeframe's
    support and resistance. What price does at them is watched on the next finer candles (1h levels on 30m, 30m on 15m,

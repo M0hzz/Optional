@@ -111,3 +111,31 @@ test("a break is confirmed only by a finished bar of the levels' timeframe", () 
   assert.equal(LR.lastClosed(h, "1h", "2026-12-01T12:30").c, 3);
   assert.equal(LR.lastClosed([{ d: "2026-11-30", c: 9 }, { d: "2026-12-01", c: 8 }], "1d", "2026-12-01T15:00").c, 9);
 });
+
+test("long-term levels: distance, daily ATRs, and the chart's own levels in between", () => {
+  const pad = (n) => String(n).padStart(2, "0");
+  // daily bars swinging 90-110: highs near 110, lows near 90
+  const d = [];
+  for (let i = 0; i < 120; i++) {
+    const c = 100 + 10 * Math.sin(i / 6), dt = new Date(Date.UTC(2026, 5, 1) + i * 86400e3);
+    d.push({ d: `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`, o: c, h: c + 1, l: c - 1, c, v: 1e6 });
+  }
+  const cur = [{ price: 101, touches: 2 }, { price: 103, touches: 1 }, { price: 98, touches: 3 }, { price: 109.8, touches: 2 }];
+  const rows = LR.longTermLevels(d, "1d", 100, cur);
+  const r = rows.find((x) => x.kind === "R"), s = rows.find((x) => x.kind === "S");
+  assert.ok(r && s, JSON.stringify(rows));
+  assert.ok(r.price > 108 && r.pct > 8 && r.atrs > 0);
+  assert.equal(r.between, 2, "101 and 103 sit between 100 and the daily high (109.8 is the same level)");
+  assert.ok(r.onChart);
+  assert.equal(s.between, 1);
+  assert.deepEqual(LR.longTermLevels(d.slice(0, 5), "1d", 100, cur), []);
+});
+
+test("daily and weekly levels at the same price show once, as both", () => {
+  const rows = [{ tf: "1d", kind: "R", price: 716.58, touches: 2 }, { tf: "1w", kind: "R", price: 716.9, touches: 3 },
+                { tf: "1d", kind: "S", price: 686.75, touches: 2 }, { tf: "1w", kind: "R", price: 755.19, touches: 2 }];
+  const m = LR.mergeLongTerm(rows, 705);
+  assert.equal(m.length, 3);
+  const both = m.find((r) => r.both);
+  assert.equal(both.tf, "1w"); assert.equal(both.price, 716.9); assert.equal(both.touches, 5);
+});

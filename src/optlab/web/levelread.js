@@ -309,3 +309,33 @@ function note(r, pct) {
   }
   return parts.join(" ");
 }
+
+// ---------------------------------------------------------------- long-term levels on any chart
+// The daily (or weekly) support and resistance nearest the price, for a chart on a shorter timeframe: how far each is
+// (percent, and in daily ATRs: a day's typical range), and how many of the chart's own levels sit between the price
+// and it (what price has to get through first). bars: that timeframe's bars; cur: the chart's levels ({price,
+// touches}); n: its lookback (default its default range); per: how many each side; sameTol: how close a chart
+// level must be to count as the same level (default the long-term chart's tolerance).
+export function longTermLevels(bars, tf, price, cur = [], opts = {}) {
+  if (!bars || bars.length < 20 || !(price > 0)) return [];
+  const b = withPrice(bars, price);
+  const lv = findLevels(b, opts.n || LEVEL_N[tf], price, opts.per || 3, TF_TOL[tf]);
+  const same = opts.sameTol ?? lv.tol;      // pass the chart's own tolerance, so daily and weekly count alike
+  const unit = opts.atr || atr(b) / (tf === "1w" ? 5 ** 0.5 : 1) || price * 0.015;     // a week's ATR / √5 ≈ a day's
+  const between = (p) => cur.filter((c) => (p > price ? c.price > price && c.price < p : c.price < price && c.price > p)
+    && Math.abs(c.price - p) > same).length;                   // closer than that: the same level, not in the way
+  const row = (l, kind) => ({ price: l.price, kind, tf, touches: l.touches, pct: 100 * (l.price / price - 1),
+                              atrs: Math.abs(l.price - price) / unit, between: between(l.price),
+                              onChart: cur.some((c) => Math.abs(c.price - l.price) <= same) });
+  return [...lv.resistance.map((l) => row(l, "R")), ...lv.support.map((l) => row(l, "S"))];
+}
+
+// Daily and weekly rows at the same price (within 0.3%) as one: the weekly one, marked as both.
+export function mergeLongTerm(rows, price) {
+  const out = [];
+  for (const r of rows.slice().sort((a, b) => (a.tf === "1w" ? -1 : 1) - (b.tf === "1w" ? -1 : 1))) {
+    const twin = out.find((o) => o.tf !== r.tf && o.kind === r.kind && Math.abs(o.price - r.price) <= price * 0.003);
+    if (twin) { twin.both = true; twin.touches += r.touches; } else out.push({ ...r });
+  }
+  return out;
+}

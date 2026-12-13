@@ -343,6 +343,7 @@
                 <button class="tg" id="lv-s-auto" hidden>AUTO</button></label>
             </div>
           </div>
+          <div class="lt-box" id="lt-box" hidden></div>
           <p class="hint" id="lever-hint"></p>
         </div>
 
@@ -388,6 +389,8 @@
               <button class="tg svwap" data-o="svwap" aria-pressed="true" title="Regular-session VWAP with 1 and 2 standard-deviation bands (intraday timeframes)">S-VWAP</button>
               <button class="tg frvp" data-o="frvp" aria-pressed="true" title="Fixed-range volume profile of the last 100 bars: POC (orange), value area (blue, 70% of the volume)">FRVP</button>
               <button class="tg" data-o="vol" aria-pressed="true">VOLUME</button>
+              <button class="tg dlv" data-o="dlv" aria-pressed="false" title="The daily chart's support and resistance on this chart: how far each is, and how many of this chart's levels are in the way">DAY LEVELS</button>
+              <button class="tg wlv" data-o="wlv" aria-pressed="false" title="The weekly chart's support and resistance on this chart: how far each is, and how many of this chart's levels are in the way">WEEK LEVELS</button>
             </div>
             <div class="toggles" id="osc-pick" role="group" aria-label="Lower pane">
               <button class="tg" data-o="rvol" aria-pressed="true" title="Time-of-day cumulative RVOL: the session's volume so far against the same point of the previous 20 sessions (intraday timeframes)">RVOL</button>

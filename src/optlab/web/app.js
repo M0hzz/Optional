@@ -6,7 +6,7 @@ import { createHome } from "./home.js";
 import { createSignals } from "./signals.js";
 import { createLevelFeed } from "./levelfeed.js";
 import { levelCard } from "./levelui.js";
-import { tfShort } from "./levelread.js";
+import { tfShort, longTermLevels, mergeLongTerm } from "./levelread.js";
 import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
 import * as DC from "./decide.js";
@@ -670,6 +670,7 @@ function renderTab() {
   $("lv-r").value = st.levelR;
   $("lv-s").value = st.levelS;
   $("l-vol").value = st.lever.volume;
+  for (const [tf, o] of LONG_TFS) $("overlays").querySelector(`[data-o="${o}"]`).hidden = TF_ORDER.indexOf(tf) <= TF_ORDER.indexOf(st.tf);
   for (const b of $("overlays").children) b.setAttribute("aria-pressed", ON_BY_DEFAULT.has(b.dataset.o) ? st.overlays[b.dataset.o] !== false : !!st.overlays[b.dataset.o]);
   renderRanges();
   $("sig-pick-src").textContent = `TREND ON ${LV.TF_LABEL[st.tf] || "DAILY"} BARS`;
@@ -695,11 +696,64 @@ async function pollLevelRead() {
   if (levelBusy || document.hidden || view !== "tab" || !st?.sym || !levelFeed) return;
   levelBusy = true;
   const t = st;
-  try { await levelFeed.refresh([t.sym], t.tf === "1w" ? ["1w"] : []); } finally { levelBusy = false; }
+  try { await levelFeed.refresh([t.sym], t.tf === "1w" || t.overlays.wlv ? ["1w"] : []); } finally { levelBusy = false; }
   if (t !== st) return;
   renderLevelRead();
-  if (!$("deck").hidden) { renderLevelChips(); drawChart(chartSeries()); }     // the shared levels' stars
+  if (!$("deck").hidden) { renderLevelChips(); drawChart(chartSeries()); }     // the shared levels' stars, long-term levels
 }
+// The daily and weekly levels shown on a shorter chart (DAY LEVELS, WEEK LEVELS): for the chart and the table under
+// the level chips. Not on a chart of that timeframe or longer, where they are the chart's own.
+const LONG_TFS = [["1d", "dlv", "DAY"], ["1w", "wlv", "WEEK"]];
+const TF_ORDER = ["1m", "5m", "15m", "30m", "1h", "1d", "1w"];
+let ltMemo = { key: "", rows: [] };
+function longTermOf(t = st) {
+  if (!levelFeed || !t?.sym || !t.lv) return [];
+  const want = LONG_TFS.filter(([tf, o]) => t.overlays[o] && TF_ORDER.indexOf(tf) > TF_ORDER.indexOf(t.tf));
+  const key = `${t.sym}|${t.tf}|${t.range}|${t.spot}|${want.map(([tf]) => `${tf}:${levelFeed.stampOf(t.sym, tf)}`).join(",")}`;
+  if (ltMemo.key === key) return ltMemo.rows;
+  const dayBars = levelFeed.barsOf(t.sym, "1d"), dayAtr = dayBars ? LV.atr(dayBars) : 0;
+  const rows = mergeLongTerm(want.flatMap(([tf]) => longTermLevels(levelFeed.barsOf(t.sym, tf), tf, t.spot, t.lv.levels || [],
+    { atr: dayAtr || undefined, sameTol: Math.max(t.lv.tol || 0, t.spot * 0.0015) })), t.spot);
+  ltMemo = { key, rows };
+  return rows;
+}
+function renderLongTerm() {
+  const box = $("lt-box"), on = LONG_TFS.some(([tf, o]) => st.overlays[o] && TF_ORDER.indexOf(tf) > TF_ORDER.indexOf(st.tf));
+  box.hidden = !on;
+  if (!on) return;
+  const rows = longTermOf();
+  const head = document.createElement("div");
+  head.className = "lt-head";
+  head.innerHTML = `<span class="k">LONG-TERM LEVELS</span><span class="k">distance · in daily ranges (ATR) · ${LV.TF_LABEL[st.tf]} levels in the way</span>`;
+  if (!rows.length) {
+    const p = document.createElement("p"); p.className = "lr-wait";
+    p.textContent = levelFeed?.error(st.sym) ? `Unavailable: ${levelFeed.error(st.sym)}` : "Loading the daily and weekly bars…";
+    box.replaceChildren(head, p);
+    return;
+  }
+  const table = document.createElement("table");
+  table.className = "lt";
+  const sorted = rows.slice().sort((a, b) => b.price - a.price);
+  let priceRow = false;
+  for (const r of sorted) {
+    if (!priceRow && r.price < st.spot) { table.append(nowRow()); priceRow = true; }
+    const tr = document.createElement("tr");
+    tr.className = `lt-${r.tf === "1w" ? "w" : "d"} ${r.kind === "R" ? "res" : "sup"}`;
+    const cells = [`${r.both ? "WEEK+DAY" : r.tf === "1w" ? "WEEK" : "DAY"} ${r.kind === "R" ? "RES" : "SUP"}`, r.price.toFixed(2), pct(r.pct, 2),
+      `${r.atrs.toFixed(1)}×`, r.between === 0 ? "clear path" : `${r.between} in the way`, r.onChart ? "◆ on this chart too" : ""];
+    for (const c of cells) { const td = document.createElement("td"); td.textContent = c; tr.append(td); }
+    tr.title = `${r.touches} touch${r.touches === 1 ? "" : "es"} on the ${r.tf === "1w" ? "weekly" : "daily"} chart. ${r.between} of this chart's levels sit between the price and it.`;
+    table.append(tr);
+  }
+  if (!priceRow) table.append(nowRow());
+  box.replaceChildren(head, table);
+}
+function nowRow() {
+  const tr = document.createElement("tr"); tr.className = "lt-now";
+  const td = document.createElement("td"); td.colSpan = 6; td.textContent = `▶ NOW ${st.spot.toFixed(2)}`;
+  tr.append(td); return tr;
+}
+
 // Which other timeframes share each of the tab's levels (levelfeed.js), keyed by price.
 function sharedOf(list) {
   if (!levelFeed || !st?.sym || !st.lv) return list.map(() => []);
@@ -1218,6 +1272,7 @@ function drawChart(view) {
     simVol, lever: st.contract ? { s: hiIdx + L.day * u.spd / u.spb, p: L.price } : null, markers: view.ev,
     svwap: u.intraday && st.overlays.svwap !== false ? sessionVWAP(bars) : null,
     vwapZones: st.overlays.vwap !== false ? vwapZonesOf(bars) : null,
+    longLevels: longTermOf(),
     rvol: u.intraday && st.osc !== "none" ? todRVOL(bars).rvol : null,
     frvp: st.overlays.frvp !== false ? volumeProfile(bars) : null,
     defaultBars: LV.rangeBars(st.tf, st.range),
@@ -1298,6 +1353,7 @@ function renderLevelChips() {
   };
   box("lv-r-list", st.lv?.resistance || [], "R");
   box("lv-s-list", st.lv?.support || [], "S");
+  renderLongTerm();
 }
 
 function drawPayoff() {
@@ -1484,6 +1540,7 @@ function wire() {
       b.setAttribute("aria-pressed", !on);
       saveTabs();
       paint();
+      if ((k === "dlv" || k === "wlv") && !on) pollLevelRead();                 // fetch the weekly bars now
     });
   }
   for (const [id, key, flag] of [["lv-r-auto", "levelR", "autoR"], ["lv-s-auto", "levelS", "autoS"]]) {

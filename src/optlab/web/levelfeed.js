@@ -54,5 +54,7 @@ export function createLevelFeed(api) {
   }
 
   const error = (sym) => store.get(`${sym}|1h`)?.err || store.get(`${sym}|15m`)?.err || null;
-  return { refresh, read, shared, error };
+  const barsOf = (sym, tf) => store.get(`${sym}|${tf}`)?.bars || null;
+  const stampOf = (sym, tf) => store.get(`${sym}|${tf}`)?.at || 0;
+  return { refresh, read, shared, error, barsOf, stampOf };
 }
