@@ -10,6 +10,8 @@
     GET /api/source                  where option quotes come from, and any problem with the Tastytrade login
     GET /api/predictions             the prediction center's calls and results (PUT .../{symbol}/{slot} to make a
                                      call before its slot starts; PUT .../{symbol}/{slot}/result once it's over)
+    GET /api/vol/{symbol}            are options cheap or expensive: IV against realised volatility, and the priced
+                                     earnings move against past reports (each reading saved and graded)
     GET /api/scores                  the signal scorecard: every signal saved, graded, summed up per signal and
                                      timeframe (PUT /api/scores/signals to save signals as they happen)
     GET /api/version                 changes when a new version is installed: open pages reload themselves
@@ -39,6 +41,7 @@ from fastapi.staticfiles import StaticFiles
 from .. import market
 from .. import predictions as pred
 from .. import scores as scores_mod
+from .. import voledge
 from .. import tasty as tasty_mod
 
 PKG = Path(__file__).resolve().parents[1]
@@ -63,6 +66,8 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
        "object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
 
 
+NY = ZoneInfo("America/New_York")
+
 def host_ok(host: str, allowed: list[str]) -> bool:
     h = host.strip().lower()
     h = h[1:h.index("]")] if h.startswith("[") and "]" in h else (h.split(":")[0] if h.count(":") == 1 else h)
@@ -70,9 +75,10 @@ def host_ok(host: str, allowed: list[str]) -> bool:
 
 
 def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetch_quote=market.fetch_quote,
-               fetch_quotes=market.fetch_quotes, fetch_earnings_day=market.fetch_earnings_day, chain_ttl: float = 15, bars_ttl: float = 600, quote_ttl: float = 2,
+               fetch_quotes=market.fetch_quotes, fetch_earnings_day=market.fetch_earnings_day,
+               fetch_past_earnings=market.fetch_past_earnings, chain_ttl: float = 15, bars_ttl: float = 600, quote_ttl: float = 2,
                allowed_hosts: list[str] | None = None, tasty=None, predictions_path: Path | None = None,
-               scores_path: Path | None = None, grade_every: float = 0) -> FastAPI:
+               scores_path: Path | None = None, edges_path: Path | None = None, grade_every: float = 0) -> FastAPI:
     """`tasty`: a tasty.Tasty client for live option chains, "auto" to log in with the saved Tastytrade setup if
     there is one (python -m optlab.api does), or None for CBOE's delayed chains. `grade_every`: seconds between
     gradings of the saved signals in the background (0: only when /api/scores is asked)."""
@@ -82,6 +88,7 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
     fetch_quotes, fetch_quote = health.track("Yahoo prices", fetch_quotes), health.track("Yahoo prices", fetch_quote)
     fetch_chain = health.track("CBOE options", fetch_chain)
     fetch_earnings_day = health.track("Nasdaq earnings", fetch_earnings_day)
+    fetch_past_earnings = health.track("Nasdaq earnings", fetch_past_earnings)
     t_summary = health.track("Tastytrade options", lambda t, sym: tasty_mod.summary(t, sym))
     t_expiration = health.track("Tastytrade options", lambda t, sym, d: tasty_mod.expiration(t, sym, d))
     if tasty == "auto":
@@ -286,11 +293,14 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
     scorebook = scores_mod.Scores(scores_path or scores_mod.default_path())
     grade_lock = threading.Lock()
 
+    edgebook = voledge.Edges(edges_path or voledge.default_path())
+
     def grade_scores() -> int:
         if not grade_lock.acquire(blocking=False):
             return 0
         try:
-            return scores_mod.grade_open(scorebook, lambda sym, tf: bars[tf].get(sym, lambda: fetch_bars(sym, tf))[0])
+            bars_for = lambda sym, tf: bars[tf].get(sym, lambda: fetch_bars(sym, tf))[0]
+            return scores_mod.grade_open(scorebook, bars_for) + voledge.grade_open(edgebook, lambda sym: bars_for(sym, "1d"))
         finally:
             grade_lock.release()
 
@@ -311,7 +321,46 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
 
     @app.get("/api/scores")
     def scores_all():
-        return scorebook.summary()
+        return {**scorebook.summary(), "edges": edgebook.summary()}
+
+    # Are options cheap or expensive (voledge.py): IV against realised volatility, and the priced earnings move
+    # against past reports. Each reading is saved to be graded, like the signals.
+    past_earn = market.Cache(24 * 3600)
+    vols = market.Cache(60)
+
+    def exp_chain(sym: str, d: str) -> dict:
+        return chain_expiration(sym, d)
+
+    @app.get("/api/vol/{symbol}")
+    def vol_route(symbol: str):
+        sym = market.clean_symbol(symbol)
+
+        def build():
+            s = chain_summary(sym)
+            price, exps = s["price"], [e for e in s["expirations"] if e["dte"] >= 0]
+            daily = bars["1d"].get(sym, lambda: fetch_bars(sym, "1d"))[0]
+            iv, src = s.get("iv30"), "30-day IV"
+            if not iv:
+                near = [e for e in exps if e["dte"] >= 7]
+                pick = min(near, key=lambda e: abs(e["dte"] - 30)) if near else None
+                a = voledge.atm(exp_chain(sym, pick["date"]), price) if pick else None
+                iv, src = (a["iv"], f"at-the-money IV, {pick['date']}") if a and a["iv"] else (None, "none")
+            nxt = earnings_route(sym)["earnings"].get(sym)
+            ech, past = None, []
+            if nxt:
+                after = [e for e in exps if e["date"] > nxt["date"] or (e["date"] == nxt["date"] and nxt["when"] == "bmo")]
+                if after:
+                    ech = exp_chain(sym, after[0]["date"])
+                try:
+                    past = past_earn.get(sym, lambda: fetch_past_earnings(sym))[0]
+                except market.MarketError:
+                    past = []
+            return voledge.read(sym, price, daily, iv, src, datetime.now(NY), nxt, ech, past)
+
+        r, stale = vols.get(sym, build)
+        if not stale:
+            edgebook.record(r)
+        return {**r, "stale": stale}
 
     @app.get("/api/version")
     def version():

@@ -275,6 +275,28 @@ First results (12 tickers, December 2026):
   in five can be luck. The windows are short (a month or less of fine candles) and have no VIX, volume or earnings
   history. Each good setup's card says what the backtest found on its timeframe. The live scores decide.
 
+## Are options cheap or expensive?
+
+Each ticker's tab has an OPTIONS PRICING card. It never says which way the stock goes, only whether buying options
+is a good way to make the trade.
+
+- **IV against how much the stock moves:** the options' implied volatility (CBOE's 30-day IV, or the at-the-money
+  IV of the expiration nearest 30 days on Tastytrade) against the stock's realised volatility over the last 20
+  sessions. CHEAP under 1.0×, PRICEY over 1.4×, else NORMAL. The card shows the same thing in dollars: what an
+  at-the-money straddle costs for the next 5 sessions (about 0.8 × price × IV × √(5/252)) against what the stock
+  moves at its recent pace. Research basis: implied volatility has on average been above the volatility that followed
+  (Carr & Wu, 2009), and stock options with IV far above recent realised volatility have done worse afterwards
+  (Goyal & Saretto, 2009).
+- **The earnings move:** with a report within two weeks, the at-the-money straddle of the first expiration after it,
+  as a % of the price, against the stock's reaction to its last 4 reports (dates from Nasdaq; the bigger of the
+  report day's and the next day's move, since past reports don't say before the open or after the close). PRICED
+  RICH at 1.25× the past average or more, PRICED CHEAP at 0.8× or less.
+- **Graded on SIGNALS → SCORES:** IV readings are saved once a session per open ticker (after 09:45) and graded 5
+  sessions later. Earnings readings are updated until the report starts, then graded on the reaction. Both ask
+  whether the stock moved more than the options priced, and each group is compared with all readings together.
+  Readings with earnings inside the 5 sessions are kept apart. The cut-offs are a first guess; the grades will say
+  whether they sort cheap from pricey. Kept in `~/.local/share/optlab/edges.json`.
+
 ## Live and delayed
 
 Stock prices are live everywhere: tab headers, the home page, the dock, the signal board and the trend on every

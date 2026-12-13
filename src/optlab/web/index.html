@@ -233,6 +233,23 @@
         </ul>
       </section>
       <section class="panel">
+        <h2><span class="step">$</span> OPTIONS PRICING <span class="tag">DID THE STOCK MOVE MORE OR LESS THAN THE OPTIONS PRICED?</span></h2>
+        <div class="sb-wrap" id="sc-opt"></div>
+        <ul class="hint sc-rules">
+          <li><b>IV against how much the stock moves.</b> Saved once a session for each ticker whose tab is open (the
+            first reading after 09:45). CHEAP: IV under 1.0&times; the last 20 sessions' realised volatility; PRICEY: over
+            1.4&times;. Five sessions later: did the stock move more than an at-the-money straddle cost (about 0.8 &times;
+            price &times; IV &times; &radic;(5/252))? Readings with earnings in those 5 sessions are kept apart.</li>
+          <li><b>The earnings move.</b> The at-the-money straddle of the first expiration after a report, over the price,
+            against the stock's reaction to its last 4 reports (the bigger of the report day's and the next day's move).
+            PRICED RICH: 1.25&times; the past average or more; PRICED CHEAP: 0.8&times; or less. Updated until the report
+            starts, then graded on the reaction.</li>
+          <li><b>The baseline is ALL READINGS.</b> Options are usually priced a little high, so the stock usually moves
+            less than priced. CHEAP works if those readings move more than the others; PRICEY and RICH work if they move
+            less. Under 30 graded (20 for earnings) it's too few to tell; earnings come four times a year per ticker.</li>
+        </ul>
+      </section>
+      <section class="panel">
         <h2><span class="step">&#9776;</span> RECENT SIGNALS <span class="tag">NEWEST FIRST</span></h2>
         <div class="sb-wrap" id="sc-recent"></div>
       </section>
@@ -269,6 +286,7 @@
 
     <section class="panel" id="pick" hidden>
       <div class="lr-box" id="lr-pick" title="Support and resistance from the 30-minute and 1-hour bars"></div>
+      <div class="ov-box" id="opt-pick"></div>
       <div class="sig-head"><span class="k" id="sig-pick-when">NOW</span><span class="k" id="sig-pick-src">TREND ON DAILY BARS</span></div>
       <div class="signals" id="sig-pick"></div>
       <h2><span class="step">1</span> PICK YOUR CONTRACT</h2>
@@ -399,6 +417,7 @@
             </div>
           </div>
           <div class="lr-box" id="lr-deck" title="Support and resistance from the 30-minute and 1-hour bars (now, not simulated)"></div>
+          <div class="ov-box" id="opt-deck"></div>
           <div class="sig-head"><span class="k" id="sig-sim-when">SIGNALS · NOW</span><span class="k">move a lever or play a scenario: they update</span></div>
           <div class="signals compact" id="sig-sim"></div>
           <div class="chart-bar">

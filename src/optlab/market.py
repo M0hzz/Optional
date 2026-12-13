@@ -296,6 +296,28 @@ def fetch_earnings_day(day: date, get=_browser_get) -> dict:
     return out
 
 
+NASDAQ_SURPRISE_URL = "https://api.nasdaq.com/api/company/{}/earnings-surprise"
+
+
+def fetch_past_earnings(symbol: str, get=_browser_get) -> list[str]:
+    """The dates of the last reports (Nasdaq gives 4), newest first, as YYYY-MM-DD."""
+    sym = clean_symbol(symbol)
+    r = get(NASDAQ_SURPRISE_URL.format(sym.replace(".", "-")))
+    if r.status_code != 200:
+        raise MarketError(f"Past earnings for {sym} are unavailable right now (HTTP {r.status_code}).")
+    try:
+        rows = ((((r.json() or {}).get("data") or {}).get("earningsSurpriseTable") or {}).get("rows")) or []
+    except ValueError:
+        raise MarketError(f"Past earnings for {sym} are unavailable right now.") from None
+    out = []
+    for x in rows:
+        try:
+            out.append(datetime.strptime(str(x.get("dateReported")), "%m/%d/%Y").date().isoformat())
+        except ValueError:
+            continue
+    return out
+
+
 def levels(bars: list[dict], price: float | None = None) -> dict:
     """What the simulator needs from the bars, each by a fixed rule:
 

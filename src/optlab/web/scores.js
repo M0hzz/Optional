@@ -80,6 +80,30 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const pct = (x) => (x == null ? "–" : `${Math.round(x * 100)}%`);
 const atrs = (x) => (x == null ? "–" : `${x >= 0 ? "+" : ""}${x.toFixed(2)}`);
 
+// The options-pricing grades (voledge.py) with a verdict per group: how often the stock moved more than the options
+// priced, against every reading together (the baseline: options are usually priced a little high, so "moved more"
+// is usually under half). Cheap and priced-cheap groups should move more than the baseline; pricey and rich less.
+export const EDGE_MIN = { ivrv: 30, earn: 20 };
+export function edgeRows(rows, kind) {
+  const all = rows.find((r) => r.word === "all") || { n: 0, more: 0 };
+  const pAll = all.n ? all.more / all.n : null;
+  return rows.map((r) => {
+    const p = r.n ? r.more / r.n : null;
+    const want = r.word === "cheap" ? 1 : r.word === "pricey" || r.word === "rich" ? -1 : 0;
+    let verdict = r.word === "all" ? "the baseline" : "too few to tell", tone = r.word === "all" ? "even" : "few";
+    if (r.word !== "all" && r.n >= EDGE_MIN[kind] && pAll != null) {
+      const others = all.n - r.n, pO = others ? (all.more - r.more) / others : pAll;
+      const m = 1.96 * Math.sqrt(Math.max(p * (1 - p), 0.0625) / r.n + (others ? Math.max(pO * (1 - pO), 0.0625) / others : 0));
+      const diff = p - pO;
+      if (!want) [verdict, tone] = ["—", "even"];
+      else if (diff * want - m > 0) [verdict, tone] = ["the reading works", "good"];
+      else if (diff * want + m < 0) [verdict, tone] = ["the reading is backwards", "bad"];
+      else [verdict, tone] = ["no clear difference yet", "even"];
+    }
+    return { ...r, p, pAll, verdict, tone };
+  });
+}
+
 export function createScores(app) {
   const { $, api } = app;
   let summary = null, error = null, busy = false;
@@ -141,6 +165,31 @@ export function createScores(app) {
       rt.append(tr);
     }
     recent.replaceChildren(summary.recent?.length ? rt : "");
+    renderEdges(summary.edges);
+  }
+
+  function renderEdges(ed) {
+    const box = $("sc-opt");
+    if (!box || !ed) return;
+    const WORD = { cheap: "CHEAP", normal: "NORMAL", pricey: "PRICEY", rich: "PRICED RICH", all: "ALL READINGS" };
+    const table = (rows, kind, extra) => {
+      const t = el("table", "sb sc-tab"), h = el("tr", "sb-head");
+      for (const x of ["READING", "GRADED", "MOVED MORE THAN PRICED", "AVG MOVE ÷ PRICED", "VERDICT", "OPEN"]) h.append(el("th", "", x));
+      t.append(h);
+      for (const r of [...edgeRows(rows, kind), ...(extra ? [{ ...extra, word: "earnings", p: extra.n ? extra.more / extra.n : null, verdict: "kept apart", tone: "even" }] : [])]) {
+        const tr = el("tr", r.word === "all" ? "sc-all" : "");
+        tr.append(el("th", "sc-sig", r.word === "earnings" ? "EARNINGS WITHIN 5 SESSIONS" : kind === "earn" && r.word === "cheap" ? "PRICED CHEAP" : WORD[r.word]),
+          el("td", "", String(r.n)), el("td", `sc-win ${r.tone}`, r.n ? `${pct(r.p)} (${r.more})` : "–"),
+          el("td", "", r.ratio == null ? "–" : `${r.ratio.toFixed(2)}×`),
+          el("td", `sc-verdict ${r.tone}`, r.verdict === "too few to tell" ? `too few to tell (${r.n} of ${EDGE_MIN[kind]})` : r.verdict),
+          el("td", "", String(r.open)));
+        t.append(tr);
+      }
+      return t;
+    };
+    box.replaceChildren(
+      el("h3", "sc-sub", "IV AGAINST HOW MUCH THE STOCK MOVES · GRADED AFTER 5 SESSIONS"), table(ed.ivrv, "ivrv", ed.ivrv_earnings),
+      el("h3", "sc-sub", "EARNINGS MOVE AGAINST PAST REPORTS · GRADED AFTER THE REPORT"), table(ed.earn, "earn"));
   }
 
   return { refresh, render };

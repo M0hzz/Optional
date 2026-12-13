@@ -12,6 +12,7 @@ import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
 import { createScores } from "./scores.js";
 import { createSetups } from "./setup.js";
+import { optCard } from "./optvol.js";
 import * as DC from "./decide.js";
 import { sessionVWAP, todRVOL, volumeProfile, computeBoard, readBoard, withPrice, extendBars, boardEvents } from "./board.js";
 import * as SC from "./scan.js";
@@ -726,6 +727,25 @@ function renderLevelRead() {
   const su = r && setups ? setups.of(st.sym, r) : null, mood = setups?.mood() ?? null;
   for (const id of ["lr-pick", "lr-deck"]) $(id)?.replaceChildren(levelCard(r, { error: err, compact: id === "lr-deck", setup: r ? su : undefined, mood }));
   if (!r && !err) pollLevelRead();      // a tab just opened: fetch now rather than at the next 20 s tick
+  renderVol();
+}
+// Are options cheap or expensive (optvol.js): read once a minute for the ticker on screen.
+const volMap = new Map();              // SYM -> {v, err, at}
+function renderVol() {
+  const x = st?.sym ? volMap.get(st.sym) : null;
+  for (const id of ["opt-pick", "opt-deck"]) $(id)?.replaceChildren(st?.sym ? optCard(x?.v ?? null, x?.err) : "");
+  if (st?.sym && !x) pollVol();
+}
+let volBusy = false;
+async function pollVol() {
+  if (volBusy || document.hidden || view !== "tab" || !st?.sym) return;
+  const sym = st.sym, x = volMap.get(sym);
+  if (x && Date.now() - x.at < 60000) return;
+  volBusy = true;
+  try { volMap.set(sym, { v: await api(`/api/vol/${encodeURIComponent(sym)}`), err: null, at: Date.now() }); }
+  catch (e) { volMap.set(sym, { v: x?.v ?? null, err: e.message, at: Date.now() }); }
+  finally { volBusy = false; }
+  if (st?.sym === sym) renderVol();
 }
 async function pollLevelRead() {
   if (levelBusy || document.hidden || view !== "tab" || !st?.sym || !levelFeed) return;
@@ -1677,6 +1697,7 @@ schedulePoll();
 checkVersion();
 setInterval(renderFresh, 1000);
 setInterval(pollLevelRead, 20000);
+setInterval(pollVol, 20000);
 setInterval(livePoll, LIVE_MS);
 livePoll();
 setInterval(() => { if (!document.hidden) checkVersion(); }, 60000);

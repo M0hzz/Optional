@@ -702,3 +702,14 @@ button.fresh { font: inherit; font-size: 10px; background: transparent; cursor: 
 .sb-picks .none { color: var(--dim); }
 .su-bt { margin: 6px 0 0; font-size: 11px; color: var(--dim); }
 .su-bt.good { color: var(--lime); } .su-bt.bad { color: var(--red); }
+
+/* options pricing (optvol.js) */
+.ov { background: #050816; border: 2px solid var(--grid); border-left: 4px solid var(--cyan); border-radius: 3px; padding: 8px 10px; margin: 0 0 8px; text-align: left; }
+.ov-title { font-size: 10px; font-weight: 800; letter-spacing: 0.14em; color: var(--cyan); margin-bottom: 4px; }
+.ov-part { padding: 4px 0 4px 8px; border-left: 3px solid var(--dim); margin: 6px 0; }
+.ov-part.cheap { border-left-color: var(--lime); } .ov-part.pricey, .ov-part.rich { border-left-color: var(--red); } .ov-part.normal { border-left-color: var(--amber); }
+.ov-head { font-size: 12px; letter-spacing: 0.06em; }
+.ov-part.cheap .ov-head { color: var(--lime); } .ov-part.pricey .ov-head, .ov-part.rich .ov-head { color: var(--red); } .ov-part.normal .ov-head { color: var(--amber); }
+.ov-line { margin: 3px 0 0; font-size: 12px; color: var(--ink); }
+.ov-foot { margin: 6px 0 0; font-size: 11px; color: var(--dim); }
+.sc-sub { font-size: 11px; letter-spacing: 0.1em; color: var(--dim); margin: 10px 0 4px; }
