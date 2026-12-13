@@ -4,8 +4,11 @@
 import * as TL from "./timelapse.js";
 
 const KEY = "optlab-sim-timelapse-v1";
-const TFS = ["1m", "5m", "15m", "1h", "1d", "1w"];
-const TF_NAME = { "1m": "1 MIN", "5m": "5 MIN", "15m": "15 MIN", "1h": "HOUR", "1d": "DAY", "1w": "WEEK" };
+const TFS = ["1m", "5m", "15m", "30m", "1h", "1d", "1w"];
+// calendar days of stored history to ask for (the candle store keeps every candle fetched; Yahoo alone has 5 days of
+// 1-minute and 10 of 5-minute candles)
+const HISTORY = { "1m": 30, "5m": 90, "15m": 180, "30m": 365, "1h": 730 };
+const TF_NAME = { "1m": "1 MIN", "5m": "5 MIN", "15m": "15 MIN", "30m": "30 MIN", "1h": "HOUR", "1d": "DAY", "1w": "WEEK" };
 const TF_MIN = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };
 const WORD = { 1: "GREEN", "-1": "RED", 0: "WHITE" };
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -81,7 +84,7 @@ export function createTimelapse(app) {
       const k = `${cfg.sym}|${tf}`, d = data.get(k);
       if (d && now - d.at < (TF_MIN[tf] ? 30000 : 600000)) return;
       try {
-        const r = await api(`/api/bars/${encodeURIComponent(cfg.sym)}?tf=${tf}`);
+        const r = await api(`/api/bars/${encodeURIComponent(cfg.sym)}?tf=${tf}${HISTORY[tf] ? `&days=${HISTORY[tf]}` : ""}`);
         data.set(k, { bars: r.bars, at: Date.now(), tl: TL.timeline(r.bars, tf) });
       } catch (e) { data.set(k, { ...(d || {}), at: Date.now(), err: e.message }); }
     }));

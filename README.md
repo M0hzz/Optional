@@ -130,7 +130,7 @@ square is green when the close is above the value area, red below it, white insi
 and tab charts draw the profile at the right edge with its POC and value-area lines (the FRVP toggle). Green is bullish, red bearish, white neutral; the deeper the colour, the stronger the reading. Every time a square changes colour it goes into the alert log with that line's squares at that moment, pops up as a toast on whatever page is open, adds to the count on the tab, and can show a browser notification. Filter the log by ticker, line, indicator, colour (green, red, neutral) and period (last hour, today, 7 days); the filter is remembered, and the log keeps the last 1,000 changes. Checks run every 15 seconds while the page is open; changes that happened while it was closed are logged when you come back.
 
 **Timelapse:** SIGNALS → TIMELAPSE replays one ticker's board squares over time, one block per indicator (VWAP,
-S&D ZONE, BIAS, EMA 9, VOL) with its timeframes stacked inside it (1 minute to weekly), so one indicator's story on
+S&D ZONE, BIAS, EMA 9, VOL) with its timeframes stacked inside it (1, 5, 15 and 30 minutes, hourly, daily, weekly), so one indicator's story on
 every timeframe reads together. Each timeframe is a strip of colour runs: green, white or red as the board would have shown it when each bar
 closed (rebuilt from the bars, so it doesn't matter whether the page was open), deeper for stronger. On the right, its
 colour now and how long it has held; hover a stretch for when it started and ended. CHANGES lists every change, newest
@@ -157,6 +157,14 @@ changes under 1% of colours for every square except VOL and RVOL on intraday can
 keeps only 5 days of 1-minute and 10 of 5-minute candles, so they compare with fewer earlier days than the 20 they're
 built for, and the hover text says how many. The live board's VOL and the timelapse's now use the same formula (the
 median of the time slot on earlier days intraday, the average of the 20 bars before on daily and weekly).
+
+**Candles are kept.** Every intraday candle optlab fetches (1, 5, 15 and 30 minutes, hourly) is saved in a SQLite
+file, `candles.db`, next to the other stores, so history keeps growing past Yahoo's window (5 days of 1-minute
+candles, 10 of 5-minute, a month of 15- and 30-minute). A candle seen again replaces the saved copy, so one saved
+while it was still forming is corrected. The server refreshes the candles of every symbol looked at in the last 30
+days every 4 hours, so there are no holes on days the page isn't open. The timelapse asks for the saved history (30
+days of 1-minute candles, 90 of 5-minute, 6 months of 15-minute, a year of 30-minute, two of hourly); everything else
+still uses Yahoo's window. `GET /api/candles` shows what's saved. Kept for 4 months (1-minute) to 5 years (hourly).
 
 **1-minute bars** are a timeframe everywhere the others are (tab charts, the home monitor, the signal board, the
 timelapse), covering the last 5 trading days.

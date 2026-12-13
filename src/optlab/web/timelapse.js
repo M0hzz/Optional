@@ -11,7 +11,7 @@ import * as V from "./vol.js";
 export const KEYS = [...B.BOARD];                     // [key, label]
 const TF_MIN = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };
 // How many of a timeframe's most recent bars the timelapse shows (indicators warm up on all of them).
-export const SHOW = { "1m": 780, "5m": 390, "15m": 260, "1h": 147, "1d": 252, "1w": 156 };
+export const SHOW = { "1m": 780, "5m": 390, "15m": 260, "30m": 130, "1h": 147, "1d": 252, "1w": 156 };
 
 const median = (a) => { const b = a.filter((x) => x > 0).sort((x, y) => x - y); if (!b.length) return null; const h = b.length >> 1; return b.length % 2 ? b[h] : (b[h - 1] + b[h]) / 2; };
 const clamp01 = (x) => Math.max(0, Math.min(1, x));

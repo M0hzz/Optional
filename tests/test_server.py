@@ -363,3 +363,35 @@ def test_quotes_dont_hammer_yahoo_when_its_batch_fails():
         c.get(f"/api/quotes?symbols={syms}")
     assert len(calls) == 10, "3 per request at most, and each ticker once per 30 s"
     assert c.get("/api/health").json()["sources"]["Yahoo prices"]["state"] == "down"
+
+
+def test_candle_store_grows_history(tmp_path):
+    from optlab import candles
+
+    def mins(day, n, start=100.0):
+        return [{"d": f"{day}T{9 + (30 + k) // 60:02d}:{(30 + k) % 60:02d}", "o": start, "h": start + 1, "l": start - 1,
+                 "c": start + k / 100, "v": 1000 + k} for k in range(n)]
+
+    window = {"now": mins("2026-12-01", 30)}
+    app = create_app(fetch_chain=lambda s: PAYLOAD,
+                     fetch_bars=lambda s, tf="1d": bars() if tf == "1d" else window["now"],
+                     candles_path=tmp_path / "c.db")
+    c = TestClient(app, base_url="http://localhost")
+    first = c.get("/api/bars/SPY?tf=1m").json()
+    assert len(first["bars"]) == 30 and first["stored"] == 0
+    # a day later Yahoo's window has moved on; a forming candle from before is corrected when seen again
+    window["now"] = mins("2026-12-02", 30, 105)
+    app2 = create_app(fetch_chain=lambda s: PAYLOAD,
+                      fetch_bars=lambda s, tf="1d": bars() if tf == "1d" else window["now"],
+                      candles_path=tmp_path / "c.db")
+    c2 = TestClient(app2, base_url="http://localhost")
+    assert len(c2.get("/api/bars/SPY?tf=1m").json()["bars"]) == 30, "by default just Yahoo's window"
+    r = c2.get("/api/bars/SPY?tf=1m&days=10").json()
+    assert r["stored"] == 30 and len(r["bars"]) == 60
+    assert [b["d"] for b in r["bars"]] == sorted(b["d"] for b in r["bars"])
+    assert r["bars"][0]["d"] == "2026-12-01T09:30" and r["bars"][30]["d"] == "2026-12-02T09:30"
+    assert c2.get("/api/candles").json()["SPY"]["1m"]["n"] == 60
+    assert "1d" not in c2.get("/api/candles").json()["SPY"], "daily candles aren't stored: Yahoo keeps 5 years"
+    store = candles.Candles(tmp_path / "c.db")
+    store.save("SPY", "1m", [{**window["now"][0], "c": 999.0}])
+    assert store.before("SPY", "1m", "2026-12-03")[30]["c"] == 999.0, "a candle seen again replaces the stored one"

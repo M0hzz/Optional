@@ -1,9 +1,10 @@
-"""The whole server: four read-only data routes and the page. No database, no accounts, no orders.
+"""The whole server: the data routes and the page. No accounts, no orders.
 
     GET /api/chain/{symbol}          price, expirations (date, days left, how many contracts)
                                      (from Tastytrade, live, when a Tastytrade login is set up; else CBOE)
     GET /api/chain/{symbol}/{date}   the calls and puts of one expiration
-    GET /api/bars/{symbol}           daily bars and the levels the simulator uses
+    GET /api/bars/{symbol}           candles (?tf=) and the levels the simulator uses; ?days= adds stored history
+    GET /api/candles                 what the candle store holds (candles.py: every intraday candle fetched is kept)
     GET /api/quotes?symbols=A,B      light quotes for the home page monitor (no option chain needed)
     GET /api/earnings?symbols=A,B    the next earnings report within two weeks (Nasdaq's calendar)
     GET /api/scan/{symbol}           one side's contracts across every expiration up to ?max_dte (the scanner)
@@ -42,6 +43,7 @@ from .. import market
 from .. import predictions as pred
 from .. import scores as scores_mod
 from .. import voledge
+from .. import candles as candles_mod
 from .. import tasty as tasty_mod
 
 PKG = Path(__file__).resolve().parents[1]
@@ -78,13 +80,26 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
                fetch_quotes=market.fetch_quotes, fetch_earnings_day=market.fetch_earnings_day,
                fetch_past_earnings=market.fetch_past_earnings, chain_ttl: float = 15, bars_ttl: float = 600, quote_ttl: float = 2,
                allowed_hosts: list[str] | None = None, tasty=None, predictions_path: Path | None = None,
-               scores_path: Path | None = None, edges_path: Path | None = None, grade_every: float = 0) -> FastAPI:
+               scores_path: Path | None = None, edges_path: Path | None = None, grade_every: float = 0,
+               candles_path: Path | None = None, collect_every: float = 0) -> FastAPI:
     """`tasty`: a tasty.Tasty client for live option chains, "auto" to log in with the saved Tastytrade setup if
     there is one (python -m optlab.api does), or None for CBOE's delayed chains. `grade_every`: seconds between
-    gradings of the saved signals in the background (0: only when /api/scores is asked)."""
+    gradings of the saved signals in the background (0: only when /api/scores is asked). `collect_every`: seconds
+    between background refreshes of the intraday candles of every symbol looked at in the last 30 days, so the candle
+    store has no holes even on days the page isn't opened (0: only when the page asks)."""
     tasty_error = None
     health = market.Health()
     fetch_bars = health.track("Yahoo candles", fetch_bars)
+    candle_store = candles_mod.Candles(candles_path or candles_mod.default_path())
+    yahoo_bars = fetch_bars
+
+    def fetch_bars(sym, tf="1d"):                   # every intraday candle fetched is kept (candles.py)
+        b = yahoo_bars(sym, tf)
+        try:
+            candle_store.save(sym, tf, b)
+        except Exception:                           # a broken store never costs the chart its candles
+            pass
+        return b
     fetch_quotes, fetch_quote = health.track("Yahoo prices", fetch_quotes), health.track("Yahoo prices", fetch_quote)
     fetch_chain = health.track("CBOE options", fetch_chain)
     fetch_earnings_day = health.track("Nasdaq earnings", fetch_earnings_day)
@@ -192,9 +207,11 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
         raise market.MarketError(f"{c['symbol']} has no options expiring on {expiration}.")
 
     @app.get("/api/bars/{symbol}")
-    def bars_route(symbol: str, tf: str = "1d"):
+    def bars_route(symbol: str, tf: str = "1d", days: int = 0):
         """Bars on a timeframe (1m, 5m, 15m, 30m, 1h, 1d, 1w). `levels` always comes from the daily bars: the
-        simulator's volatility and average volume are daily figures whatever the chart shows."""
+        simulator's volatility and average volume are daily figures whatever the chart shows. `days`: on intraday
+        timeframes, add the stored candles from up to that many calendar days back (the candle store keeps every
+        candle fetched, so history grows past Yahoo's window); `stored` says how many came from the store."""
         sym = market.clean_symbol(symbol)
         if tf not in market.TIMEFRAMES:
             raise market.MarketError("Timeframe must be 1m, 5m, 15m, 30m, 1h, 1d or 1w.")
@@ -204,8 +221,38 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
         else:
             b, stale = bars[tf].get(sym, lambda: market.weekly(daily) if tf == "1w" else fetch_bars(sym, tf))
             age = bars[tf].age(sym)
+        stored = 0
+        if days > 0 and tf in candles_mod.STORED and b:
+            since = (date.fromisoformat(b[-1]["d"][:10]) - timedelta(days=min(days, 3660))).isoformat()
+            try:
+                older = candle_store.before(sym, tf, b[0]["d"], since)
+            except Exception:
+                older = []
+            b, stored = older + b, len(older)
         return {"symbol": sym, "tf": tf, "bars": b, "levels": market.levels(daily), "source": "Yahoo",
-                "age": round(age, 1) if age is not None else None, "stale": stale}
+                "age": round(age, 1) if age is not None else None, "stale": stale, "stored": stored}
+
+    @app.get("/api/candles")
+    def candles_summary():
+        """What the candle store holds: {sym: {tf: {first, last, n}}}."""
+        return candle_store.summary()
+
+    if collect_every > 0:
+        def collector():
+            while True:
+                time.sleep(collect_every)
+                try:
+                    recent = (datetime.now(NY).date() - timedelta(days=30)).isoformat()
+                    for sym in candle_store.symbols(recent):
+                        for tf in candles_mod.STORED:
+                            try:
+                                bars[tf].get(sym, lambda: fetch_bars(sym, tf))
+                            except Exception:
+                                pass
+                            time.sleep(1)       # gently: one request a second
+                except Exception:
+                    pass
+        threading.Thread(target=collector, name="optlab-candles", daemon=True).start()
 
     # Earnings dates for the next two weeks of weekdays, loaded in the background (the calendar answers one day at a
     # time, a couple of seconds each) and kept for 6 hours.
