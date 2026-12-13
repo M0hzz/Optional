@@ -6,6 +6,7 @@
 // normal for it (the same time slot on earlier days for intraday bars; the 20 bars before for daily and weekly),
 // coloured by the bar's direction.
 import * as B from "./board.js";
+import * as V from "./vol.js";
 
 export const KEYS = [...B.BOARD];                     // [key, label]
 const TF_MIN = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };
@@ -15,31 +16,51 @@ export const SHOW = { "1m": 780, "5m": 390, "15m": 260, "1h": 147, "1d": 252, "1
 const median = (a) => { const b = a.filter((x) => x > 0).sort((x, y) => x - y); if (!b.length) return null; const h = b.length >> 1; return b.length % 2 ? b[h] : (b[h - 1] + b[h]) / 2; };
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 
-// VOL scores for every bar.
+// VOL scores for every bar, worked out the way the live board's VOL square does it (vol.js): the same time slot on
+// earlier days for intraday bars (median, at least V.MIN_DAYS of them), the 20 bars before for daily and weekly (average).
 export function volScores(bars, tf) {
   const out = new Array(bars.length).fill(null);
   if (TF_MIN[tf]) {
     const bySlot = new Map();                       // "HH:MM" -> volumes of earlier days, oldest first
     for (let i = 0; i < bars.length; i++) {
       const b = bars[i], slot = b.d.slice(11), seen = bySlot.get(slot) || [];
-      const normal = median(seen.slice(-20));
-      if (normal && b.v > 0) {
-        const rvol = b.v / normal, dir = Math.sign(b.c - b.o);
-        out[i] = { s: dir * clamp01((rvol - 1) / 1.5), text: `${rvol.toFixed(1)}× normal volume for ${slot}` };
-      }
+      const { normal, days } = V.slotNormal(seen);
+      out[i] = V.volRead(b, b.o, normal, true, days);
       seen.push(b.v);
       bySlot.set(slot, seen);
     }
   } else {
-    for (let i = 20; i < bars.length; i++) {
-      const normal = median(bars.slice(i - 20, i).map((b) => b.v)), b = bars[i];
-      if (!normal || !(b.v > 0)) continue;
-      const rvol = b.v / normal, dir = Math.sign(b.c - bars[i - 1].c);
-      out[i] = { s: dir * clamp01((rvol - 1) / 1.5), text: `${rvol.toFixed(1)}× the volume of the 20 bars before` };
+    for (let i = 1; i < bars.length; i++) {
+      const { normal, days } = V.barNormal(bars.slice(Math.max(0, i - V.LOOKBACK), i).map((b) => b.v));
+      out[i] = V.volRead(bars[i], bars[i - 1].c, normal, false, days);
     }
   }
   return out;
 }
+
+// Warm-up: how many candles of history each square needs before its colour stops depending on where the history
+// starts. Measured with scripts/replay_check.mjs on real candles (the share of candles whose colour changes when the
+// history starts a session later): VWAP, session VWAP and EMA 9 settle within 25 candles, the volume profile once its
+// 100-candle window is full; the zones and their BIAS carry memory of zones formed and broken long before, so they need
+// more on fine timeframes; RVOL compares with earlier sessions, so it waits for RVOL_SESSIONS of them. VOL gates itself
+// (V.MIN_DAYS earlier days for the slot). Before that a square shows as warming up, not as a colour.
+export const WARM = { vwap: 25, svwap: 25, ema9: 25, frvp: 100, vol: 0, rvol: 0 };
+export const WARM_ZONES = { "1m": 800, "5m": 400, "15m": 100, "30m": 100, "1h": 100, "1d": 400, "1w": 100 };
+export const RVOL_SESSIONS = 3;
+export function readyAt(bars, tf) {
+  const out = { ...WARM, zone: WARM_ZONES[tf] ?? 200, bias: WARM_ZONES[tf] ?? 200 };
+  let rv = bars.length, seen = 0, day = null;
+  if (TF_MIN[tf]) {
+    for (let i = 0; i < bars.length; i++) {
+      const d = bars[i].d.slice(0, 10);
+      if (d !== day) { day = d; if (seen++ === RVOL_SESSIONS) { rv = i; break; } }
+    }
+  }
+  out.rvol = rv;
+  return out;
+}
+export const warmWhy = (k, tf) => k === "rvol" ? `needs ${RVOL_SESSIONS} earlier sessions to compare with`
+  : `needs ${({ zone: WARM_ZONES[tf], bias: WARM_ZONES[tf] })[k] ?? WARM[k]} candles of history before its colour can be trusted`;
 
 // The timeline of one timeframe: for each indicator, its colour runs [{state, from, to, i0, i1, peak, text, p0, p1,
 // move, pct, ongoing}] over the last `show` bars (from/to are bar times; i0/i1 bar indexes into `bars`), and every
@@ -49,13 +70,17 @@ export function timeline(bars, tf, show = SHOW[tf] ?? 300) {
   const closes = bars.map((b) => b.c), cb = B.computeBoard(bars), vol = volScores(bars, tf);
   const start = Math.max(21, bars.length - show);
   const runs = Object.fromEntries(KEYS.map(([k]) => [k, []]));
-  const prev = {};
+  const prev = {}, ready = readyAt(bars, tf), warm = {};
   for (let i = 21; i < bars.length; i++) {
     const sc = B.boardAt(bars, cb, i);
     if (vol[i]) sc.vol = vol[i];
     for (const [k] of KEYS) {
       const v = sc[k];
+      if (!v && k === "vol" && TF_MIN[tf] && i >= start && !runs.vol.length && !prev.vol) {
+        const w = (warm.vol ||= { i0: i, i1: i, why: `needs ${V.MIN_DAYS} earlier days of the same time slot` }); w.i1 = i;
+      }
       if (!v) continue;
+      if (i < ready[k]) { if (i >= start) { const w = (warm[k] ||= { i0: i, i1: i, why: warmWhy(k, tf) }); w.i1 = i; } continue; }
       const st = B.stateOf(v.s, prev[k] ?? 0);
       prev[k] = st;
       if (i < start) { runs[k].pre = st; continue; }          // warm-up: only the state carried into the window
@@ -91,7 +116,7 @@ export function timeline(bars, tf, show = SHOW[tf] ?? 300) {
     if (j > 0) c.after = { ...c.after, move: list[j - 1].move, pct: list[j - 1].pct };
   }
   changes.sort((a, b) => b.i - a.i || KEYS.findIndex(([k]) => k === a.key) - KEYS.findIndex(([k]) => k === b.key));
-  return { runs, changes, start, end: bars.length - 1 };
+  return { runs, changes, start, end: bars.length - 1, warm };
 }
 
 // A length in bars, said in trading time: "45 min", "3h 20m", "6 days", "4 weeks".
@@ -156,9 +181,15 @@ export function inPeriod(tl, bars, tf, days) {
       if (x0 != null) runs[k].push({ ...r, x0, x1 });
     }
   }
+  const warm = {};
+  for (const [k, w] of Object.entries(tl.warm || {})) {
+    let x0 = null, x1 = null;
+    for (let i = w.i0; i <= w.i1; i++) { const p = placeBar(bars[i].d, tf, days); if (!p) continue; x0 ??= p[0]; x1 = p[1]; }
+    if (x0 != null) warm[k] = { ...w, x0, x1 };
+  }
   const changes = tl.changes.filter((c) => placeBar(c.at, tf, days));
   const covered = bars.some((b) => placeBar(b.d, tf, days));
-  return { runs, changes, covered, first: bars[0]?.d };
+  return { runs, changes, covered, first: bars[0]?.d, warm };
 }
 
 // Each indicator's average price move while it showed each colour (finished runs only), over the runs given.

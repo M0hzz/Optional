@@ -143,6 +143,21 @@ percent: from the close where the indicator turned that colour to the close wher
 change log shows the move during the colour that ended, and each indicator's name its average move while green and
 while red.
 
+**The replay doesn't cheat, and it waits until a colour can be trusted.** `tests/replay.test.mjs` computes every square
+at every candle twice, once from only the candles up to it (what the board could have shown live) and once from the
+full history (what the replay shows), and fails on any difference; planting a one-candle peek into the future in the
+volume profile or the zone breaks makes it fail. `node scripts/replay_check.mjs --warm` does the same on real candles
+(no differences found on SPY, QQQ, NVDA, AAPL, TSLA, AMD, every timeframe) and also measures how much each colour
+depends on where the history starts. The zones and their BIAS remember zones formed and broken long before, so the
+timelapse only colours a square once it has enough candles behind it: 25 for VWAP, session VWAP and EMA 9, 100 for
+FRVP, and for S&D ZONE and BIAS 800 on 1 minute, 400 on 5 minutes and daily, 100 on 15 minutes to hourly. RVOL waits
+for 3 earlier sessions and VOL for 3 earlier days of the same time slot. Until then the strip is hatched, marked
+"warming up", and the first colour after it doesn't count as a change. After the warm-up, a later starting point
+changes under 1% of colours for every square except VOL and RVOL on intraday candles (up to 10% on 1 minute): Yahoo
+keeps only 5 days of 1-minute and 10 of 5-minute candles, so they compare with fewer earlier days than the 20 they're
+built for, and the hover text says how many. The live board's VOL and the timelapse's now use the same formula (the
+median of the time slot on earlier days intraday, the average of the 20 bars before on daily and weekly).
+
 **1-minute bars** are a timeframe everywhere the others are (tab charts, the home monitor, the signal board, the
 timelapse), covering the last 5 trading days.
 

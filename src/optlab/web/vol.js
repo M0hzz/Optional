@@ -88,17 +88,38 @@ export function word(rvol) {
 // bar went (heavy buying green, heavy selling red, ordinary volume white). Intraday bars are compared with the same
 // time slot on earlier days; a daily or weekly bar still forming is compared with the normal volume by now.
 const TF_MIN = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };
+// Normal volume for a bar, shared by the live board and the timelapse so both colour VOL the same way.
+//   intraday: the median of the same time slot on up to 20 earlier days, and only once there are MIN_DAYS of them
+//             (Yahoo keeps 5 days of 1-minute bars, so a 1-minute slot has at most 4 earlier days to go on)
+//   daily, weekly: the average of the 20 bars before
+export const MIN_DAYS = 3, LOOKBACK = 20;
+export function slotNormal(earlier) {
+  const v = earlier.filter((x) => x > 0).slice(-LOOKBACK);
+  return v.length >= MIN_DAYS ? { normal: median(v), days: v.length } : { normal: null, days: v.length };
+}
+export function barNormal(prior) {
+  const v = prior.slice(-LOOKBACK);
+  return v.length >= LOOKBACK ? { normal: avg(v), days: v.length } : { normal: null, days: v.length };
+}
+export function volRead(b, ref, normal, intraday, days, forming = false) {
+  if (!(normal > 0) || !(b.v > 0)) return null;
+  const rvol = b.v / normal, dir = b.c > ref ? 1 : b.c < ref ? -1 : 0;
+  const s = dir * Math.max(0, Math.min(1, (rvol - 1) / 1.5));
+  const w = word(rvol).word.toLowerCase();
+  const base = intraday ? `the median of this time slot on the ${days} earlier day${days === 1 ? "" : "s"} on record` : `the average of the ${days} bars before`;
+  return { s, rvol, days, text: `${rvol.toFixed(1)}× normal volume (${w}) on a ${dir > 0 ? "rising" : dir < 0 ? "falling" : "flat"} ${forming ? "bar so far" : "bar"}; normal = ${base}` };
+}
 export function barScore(bars, tf, clock, p) {
   if (!bars || bars.length < 22) return null;
-  let i = bars.length - 1, normal;
+  let i = bars.length - 1, normal, days;
   if (TF_MIN[tf]) {
     const end = (b) => minuteOf(b.d) + TF_MIN[tf];
     if (bars[i].d.slice(0, 10) === clock.day && clock.weekday && end(bars[i]) > clock.minute && clock.minute < CLOSE) i--;  // still forming
     const b = bars[i], hm = b.d.slice(11), day = b.d.slice(0, 10);
-    normal = median(bars.filter((x) => x.d.slice(11) === hm && x.d.slice(0, 10) < day).slice(-20).map((x) => x.v));
+    ({ normal, days } = slotNormal(bars.filter((x) => x.d.slice(11) === hm && x.d.slice(0, 10) < day).map((x) => x.v)));
   } else {
-    const prior = bars.slice(Math.max(0, i - 20), i).map((x) => x.v);
-    normal = avg(prior);
+    ({ normal, days } = barNormal(bars.slice(Math.max(0, i - LOOKBACK), i).map((x) => x.v)));
+    if (normal == null) return null;
     const live = clock.weekday && clock.minute >= OPEN && clock.minute < CLOSE;
     if (tf === "1d" && bars[i].d === clock.day && live) normal *= dayShare(p, clock.minute);
     if (tf === "1w" && live && weekOf(bars[i].d) === weekOf(clock.day)) {
@@ -107,14 +128,8 @@ export function barScore(bars, tf, clock, p) {
     }
   }
   const b = bars[i], prev = bars[i - 1];
-  if (!(normal > 0) || !(b.v > 0)) return null;
-  const rvol = b.v / normal;
-  const ref = TF_MIN[tf] ? b.o : prev.c;
-  const dir = b.c > ref ? 1 : b.c < ref ? -1 : 0;
-  const s = dir * Math.max(0, Math.min(1, (rvol - 1) / 1.5));
-  const w = word(rvol).word.toLowerCase();
   const forming = !TF_MIN[tf] && i === bars.length - 1 && (tf === "1d" ? b.d === clock.day : weekOf(b.d) === weekOf(clock.day));
-  return { s, rvol, text: `${rvol.toFixed(1)}× normal volume (${w}) on a ${dir > 0 ? "rising" : dir < 0 ? "falling" : "flat"} ${forming ? "bar so far" : "bar"}` };
+  return volRead(b, TF_MIN[tf] ? b.o : prev.c, normal, !!TF_MIN[tf], days, forming);
 }
 
 function weekOf(iso) {

@@ -22,7 +22,8 @@ test("runs of each colour, and every change with how long the colour before last
   assert.equal(ema.at(-1).state, -1, "falling at the end");
   // runs tile the window: each starts the bar after the previous one ends
   for (let j = 1; j < ema.length; j++) assert.equal(ema[j].i0, ema[j - 1].i1 + 1);
-  assert.equal(ema[0].i0, t.start);
+  assert.equal(ema[0].i0, TL.WARM.ema9, "no colour until EMA 9 has warmed up");
+  assert.deepEqual([t.warm.ema9.i0, t.warm.ema9.i1], [t.start, TL.WARM.ema9 - 1], "the stretch before is marked as warming up");
   assert.equal(ema.at(-1).i1, days.length - 1);
   const ch = t.changes.filter((c) => c.key === "ema9");
   assert.equal(ch.length, ema.length - 1, "one change between each pair of runs");
@@ -34,14 +35,14 @@ test("runs of each colour, and every change with how long the colour before last
 
 test("volume: intraday against the same slot on earlier days", () => {
   const bars = [];
-  for (const day of ["2026-12-01", "2026-12-02", "2026-12-03"])
+  for (const day of ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"])
     for (const [hm, v] of [["09:30", 5000], ["09:31", 1000]]) bars.push({ d: `${day}T${hm}`, o: 100, h: 101, l: 99, c: 100.5, v });
-  bars[5].v = 4000;                                         // day 3, 09:31: 4x normal for that minute
+  bars[7].v = 4000;                                         // day 4, 09:31: 4x normal for that minute
   const v = TL.volScores(bars, "1m");
-  assert.equal(v[0], null, "nothing to compare the first day with");
-  assert.equal(v[4].s, 0, "09:30 is always heavy: normal for 09:30");
-  assert.equal(v[5].s, 1);
-  assert.match(v[5].text, /4\.0× normal volume for 09:31/);
+  assert.ok(v.slice(0, 6).every((x) => x === null), "no colour until the slot has 3 earlier days to compare with");
+  assert.equal(v[6].s, 0, "09:30 is always heavy: normal for 09:30");
+  assert.equal(v[7].s, 1);
+  assert.match(v[7].text, /4\.0× normal volume .*the 3 earlier days/);
 });
 
 test("lengths in trading time", () => {

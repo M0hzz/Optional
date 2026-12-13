@@ -94,7 +94,7 @@ export function createTimelapse(app) {
   const pctShort = (p) => `${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p).toFixed(2)}%`;
   // An indicator's row: its label (with, under PRICE, its average move while green and while red), the strip of colour
   // runs placed by place(r) -> [left, width] (0-1), and its colour at the end with how long it held.
-  function indicatorRow(grid, k, label, list, place, tf, stats, endWords, rowName = label, range = "") {
+  function indicatorRow(grid, k, label, list, place, tf, stats, endWords, rowName = label, range = "", warm = null) {
     const key = el("span", "tl-key", rowName);
     if (range) key.title = range;
     const st = stats?.[k];
@@ -106,6 +106,13 @@ export function createTimelapse(app) {
     }
     grid.append(key);
     const strip = el("div", "tl-strip");
+    if (warm) {                                              // not enough history yet for a colour you could trust
+      const [x, w] = place(warm), seg = el("i", "tl-seg tl-warm");
+      seg.style.left = `${100 * x}%`;
+      seg.style.width = `${100 * w}%`;
+      seg.title = `${label} · ${TF_NAME[tf]}: warming up until ${closeLabel(warm.to, tf)}, ${warm.why}`;
+      strip.append(seg);
+    }
     for (const r of list) {
       const [x, w] = place(r);
       const seg = el("i", `tl-seg ${cls(r.state)}`);
@@ -158,13 +165,13 @@ export function createTimelapse(app) {
         d.tlAll ||= TL.timeline(d.bars, tf, d.bars.length);
         const cut = TL.inPeriod(d.tlAll, d.bars, tf, days);
         if (!cut.covered) { out.push({ tf, missing: `no ${TF_NAME[tf].toLowerCase()} bars this far back (they reach back to ${shortDay(cut.first)})` }); continue; }
-        out.push({ tf, d, runs: cut.runs, changes: cut.changes, stats: cfg.price ? TL.colourStats(cut.runs) : null,
+        out.push({ tf, d, runs: cut.runs, changes: cut.changes, warm: cut.warm, stats: cfg.price ? TL.colourStats(cut.runs) : null,
                    place: (r) => [r.x0, r.x1 - r.x0],
                    range: cut.first.slice(0, 10) > days[0] ? `${TF_NAME[tf].toLowerCase()} bars only reach back to ${shortDay(cut.first)}` : "",
                    endWords: (lab, r) => `At the period's end ${lab} (${TF_NAME[tf].toLowerCase()}) was ${WORD[r.state].toLowerCase()}, from ${closeLabel(r.from, tf)} to ${closeLabel(r.to, tf)}` });
       } else {
-        const { runs, changes, start, end } = d.tl, span = end - start + 1;
-        out.push({ tf, d, runs, changes, stats: cfg.price ? TL.colourStats(runs) : null,
+        const { runs, changes, start, end, warm } = d.tl, span = end - start + 1;
+        out.push({ tf, d, runs, changes, warm, stats: cfg.price ? TL.colourStats(runs) : null,
                    place: (r) => [(r.i0 - start) / span, (r.i1 - r.i0 + 1) / span],
                    range: `${closeLabel(d.bars[start].d, tf)} → ${closeLabel(d.bars[end].d, tf)}`,
                    endWords: (lab, r) => `${lab} (${TF_NAME[tf].toLowerCase()}) has been ${WORD[r.state].toLowerCase()} since ${closeLabel(r.from, tf)} (${r.text})` });
@@ -189,12 +196,13 @@ export function createTimelapse(app) {
         grid.append(el("span", "tl-key", TF_NAME[c.tf]), el("div", "tl-strip tl-missing", c.missing), el("span", "tl-now", "—"));
         continue;
       }
-      if (!c.runs[k]?.length) {                                // e.g. the session VWAP on daily bars
+      const wm = c.warm?.[k] ? { ...c.warm[k], to: c.d.bars[c.warm[k].i1].d } : null;
+      if (!c.runs[k]?.length && !wm) {                                // e.g. the session VWAP on daily bars
         const why = (k === "svwap" || k === "rvol") && !TF_MIN[c.tf] ? "intraday only: each daily or weekly bar is a session of its own" : "no readings on this timeframe yet";
         grid.append(el("span", "tl-key", TF_NAME[c.tf]), el("div", "tl-strip tl-missing", why), el("span", "tl-now", "—"));
         continue;
       }
-      indicatorRow(grid, k, label, c.runs[k], c.place, c.tf, c.stats, c.endWords, TF_NAME[c.tf], c.range);
+      indicatorRow(grid, k, label, c.runs[k] || [], c.place, c.tf, c.stats, c.endWords, TF_NAME[c.tf], c.range, wm);
     }
     if (days) {
       grid.append(el("span"));
