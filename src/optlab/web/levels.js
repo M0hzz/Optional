@@ -55,7 +55,7 @@ export const TF_TOL = { "1m": 0.0006, "5m": 0.001, "15m": 0.0015, "1h": 0.0025, 
 export function findLevels(bars, lookback, price, max = 4, minTolPct = 0.004) {
   const sub = bars.slice(-Math.max(lookback, 10));
   const n = sub.length;
-  if (n < 5 || !(price > 0)) return { resistance: [], support: [], tol: 0, k: 0 };
+  if (n < 5 || !(price > 0)) return { resistance: [], support: [], tol: 0, k: 0, levels: [] };
   const k = Math.min(10, Math.max(2, Math.round(n / 40)));
   const pts = swings(sub, k);
   let hiI = 0, loI = 0;
@@ -78,5 +78,6 @@ export function findLevels(bars, lookback, price, max = 4, minTolPct = 0.004) {
   const gap = price * minTolPct * 0.375;                       // a level right at the price is neither yet
   const resistance = levels.filter((l) => l.price > price + gap).sort((a, b) => a.price - b.price).slice(0, max);
   const support = levels.filter((l) => l.price < price - gap).sort((a, b) => b.price - a.price).slice(0, max);
-  return { resistance, support, tol, k };
+  // every level, whichever side of the price (for the level read, which also wants the one price is sitting on)
+  return { resistance, support, tol, k, levels: levels.slice().sort((a, b) => a.price - b.price) };
 }

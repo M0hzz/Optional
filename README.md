@@ -12,6 +12,19 @@ Pick a call or put straight from the live option chain, then pull levers and pla
    UPTREND; the same in red a DOWNTREND; otherwise MIXED. The same cards read the simulated bars as a scenario plays,
    and the events under the chart are those indicators firing (VWAP, EMA 9 and S-VWAP crosses, ±2σ stretches, breaks out
    of the value area, new zones).
+   **The level read** sits above the TREND cards (and in the deck once a contract is picked), and under each ticker on
+   the signal board: one note about what price is doing at support and resistance, decided on the 30-minute and 1-hour
+   bars only. Levels come from 1-hour swing highs and lows over the last month; what price does at them is watched on
+   30-minute bars over the last 4 hours. It says one of TESTING SUPPORT, SUPPORT BROKE, SUPPORT BOUNCE, TESTING
+   RESISTANCE, RESISTANCE BROKEN or RESISTANCE BREAK FAILED (or BETWEEN LEVELS, with the nearest of each). A break says
+   CONFIRMED 1H once the 1-hour bar closes beyond it too, 30M ONLY until then. A test (or the nearest level, between
+   them) gets a chance of breaking, with the reasons for and against. Those odds are deliberately modest: checked
+   walk-forward on a month of bars for 47 tickers (about 2,300 tests, `node scripts/level_backtest.mjs` with optlab
+   running), tests broke about 47% of the time, and the few things that moved that (price already outside the 1-hour
+   value area, a quiet session, the 1-hour trend pointing away) moved it by 5-10 points. So the chance stays between
+   25% and 75%, read as LEANS BREAK, ABOUT EVEN or LEANS HOLD. The 1-15 minute lines are only a check: when they lean the
+   other way the note calls it a pullback (or a bounce) until the 30-minute bars turn too. Each new level event goes in
+   the alert log (filter LEVELS) and pops a toast.
 5. **Hit a what-if:** resistance breaks, rejected at resistance, support breaks, bounce off support, volume spike up or down, chop, IV crush. Press PLAY to watch one roll of it, or REROLL for another. The band shows where 8 of 10 rolls land, and the odds show how 300 rolls of that scenario end.
 
 **Timeframes:** each tab's chart can run on 1-minute, 5-minute, 15-minute, 1-hour, daily or weekly candles. Indicators, the trend read and the support and resistance levels follow the timeframe, and on an intraday one a scenario plays out over hours. The home page has the same choice, so every watched symbol, chain and position can show its weekly or intraday trend.

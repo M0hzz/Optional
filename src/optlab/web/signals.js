@@ -14,6 +14,8 @@
 // so changes that happened while it was closed are logged when it opens again, marked as found on return.
 import * as B from "./board.js";
 import * as V from "./vol.js";
+import { TONE } from "./levelread.js";
+import { levelCard } from "./levelui.js";
 
 const CFG_KEY = "optlab-sim-signals-v1";
 const LOG_KEY = "optlab-sim-signal-log-v1";
@@ -22,12 +24,13 @@ const MAX_LOG = 1000;
 const FILTER_KEY = "optlab-sim-signal-filter-v1";
 const PERIODS = { "1h": ["LAST HOUR", 3600e3], today: ["TODAY", null], "7d": ["7 DAYS", 7 * 86400e3], all: ["ALL", Infinity] };
 const TFS = ["1m", "5m", "15m", "1h", "1d", "1w"];
-const ROW_LABEL = { "1m": "1 MIN", "5m": "5 MIN", "15m": "15 MIN", "1h": "HOUR", "1d": "DAY", "1w": "WEEK" };
+const ROW_LABEL = { "1m": "1 MIN", "5m": "5 MIN", "15m": "15 MIN", "30m": "30 MIN", "1h": "HOUR", "1d": "DAY", "1w": "WEEK" };
+const LOG_TFS = ["1m", "5m", "15m", "30m", "1h", "1d", "1w"];
 const INTRADAY = new Set(["1m", "5m", "15m", "1h"]);
 const WORD = { 1: "GREEN", "-1": "RED", 0: "NEUTRAL" };
 // a square's name (entries logged under squares no longer on the board keep their old key)
 const OLD = { trend: "TREND", short: "EMA 9/21", medium: "SMA 50", long: "SMA 200" };
-const labelOf = (k) => B.BOARD.find(([x]) => x === k)?.[1] ?? `${OLD[k] || String(k).toUpperCase()} (old)`;
+const labelOf = (k) => k === "level" ? "LEVELS" : B.BOARD.find(([x]) => x === k)?.[1] ?? `${OLD[k] || String(k).toUpperCase()} (old)`;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } };
@@ -38,7 +41,7 @@ const COLOUR = { 1: "g", "-1": "r", 0: "w" };
 export function filterLog(log, f, now = Date.now()) {
   const since = f.when === "today" ? new Date(now).setHours(0, 0, 0, 0) : now - (PERIODS[f.when]?.[1] ?? Infinity);
   return log.filter((e) => (!f.syms.length || f.syms.includes(e.sym)) && (!f.tfs.length || f.tfs.includes(e.tf))
-    && (!f.keys.length || f.keys.includes(e.key)) && f.turned.includes(COLOUR[e.to]) && e.t >= since);
+    && (!f.keys.length || f.keys.includes(e.key)) && (e.key === "level" || f.turned.includes(COLOUR[e.to])) && e.t >= since);
 }
 
 export function createSignals(app) {
@@ -99,7 +102,7 @@ export function createSignals(app) {
             .then((b) => data.set(key, { bars: b.bars, at: Date.now() }))
             .catch((e) => data.set(key, { ...(d || {}), at: Date.now(), err: e.message })));
         }
-        await Promise.all(jobs);
+        await Promise.all([...jobs, app.levels?.refresh(syms).catch(() => {})]);
         diff(syms);
       }
     } finally { busy = false; }
@@ -136,16 +139,37 @@ export function createSignals(app) {
         firstLook.add(id);
       }
     }
+    // the level read (levelread.js): one line per ticker for what price is doing at support or resistance
+    for (const sym of syms) {
+      const r = levelOf(sym), e = r?.event;
+      if (!r) continue;
+      const id = `${sym}|level`, prev = states[id], now = e ? `${e.kind}@${e.level.toFixed(2)}` : "none";
+      if (prev !== undefined && prev !== now && e) {
+        const to = TONE[e.kind];
+        fresh.push({ t: Date.now(), sym, tf: "30m", key: "level", kind: e.kind, level: e.level, word: e.word,
+                     chance: r.odds?.chance ?? null, confirmed: !!e.confirmed, from: 0, to, s: to * 0.6 || 0.1, text: r.note,
+                     late: !firstLook.has(id), row: {} });
+        changed.add(id);
+      }
+      states[id] = now;
+      firstLook.add(id);
+    }
     store(STATE_KEY, states);
     justChanged = changed;
     if (!fresh.length) return;
     log = [...fresh.reverse(), ...log].slice(0, MAX_LOG);
-    const shown = fresh.filter((e) => cfg.neutral || e.to !== 0);
+    const shown = fresh.filter((e) => cfg.neutral || e.to !== 0 || e.key === "level");
     if (!app.onSignals()) unread += shown.length;
     saveLog();
     toast(shown);
     notify(shown);
   }
+
+  const levelOf = (sym) => app.levels?.read(sym, quotes.get(sym)?.price) ?? null;
+  // what a level entry says in one line: "TESTING SUPPORT 512.40 · 62% break"
+  const levelLine = (e) => `${e.word} ${e.level.toFixed(2)}${e.chance != null && e.kind.endsWith("test") ? ` · ${e.chance}% chance it breaks` : ""}${e.kind.endsWith("broke") ? (e.confirmed ? " · confirmed 1h" : " · 30m only") : ""}`;
+  const lineOf = (e) => (e.key === "level" ? levelLine(e) : `${labelOf(e.key)} turned ${WORD[e.to]}`);
+  const tag = (e) => { const s = el("span", `sq lv ${e.to > 0 ? "g" : e.to < 0 ? "r" : "w"}`); s.style.setProperty("--a", "0.9"); s.append(el("i", "", e.to > 0 ? "▲" : e.to < 0 ? "▼" : "◆")); return s; };
 
   // ------------------------------------------------------------ squares
   function square(v, key, changedNow, tf) {
@@ -183,7 +207,7 @@ export function createSignals(app) {
         const tr = el("tr", r === 0 ? "sb-first" : "");
         if (r === 0) {
           const th = el("th", "sb-sym");
-          th.rowSpan = cfg.rows.length;
+          th.rowSpan = cfg.rows.length + (app.levels ? 1 : 0);
           const b = el("button", "mon-sym", sym);
           b.title = "Open its tab";
           b.addEventListener("click", () => app.openSymbol(sym));
@@ -203,6 +227,13 @@ export function createSignals(app) {
         }
         table.append(tr);
       });
+      if (app.levels) {
+        const tr = el("tr", "sb-lr"), td = el("td", "lr-cell");
+        td.colSpan = B.BOARD.length + 2;
+        td.append(levelCard(levelOf(sym), { compact: true, error: app.levels.error(sym) }));
+        tr.append(td);
+        table.append(tr);
+      }
     }
     box.replaceChildren(table);
   }
@@ -224,14 +255,14 @@ export function createSignals(app) {
       return g;
     };
     const syms = [...new Set([...log.map((e) => e.sym), ...filter.syms])].sort();
-    const tfs = TFS.filter((t) => log.some((e) => e.tf === t) || filter.tfs.includes(t));
+    const tfs = LOG_TFS.filter((t) => log.some((e) => e.tf === t) || filter.tfs.includes(t));
     const all = (key) => () => { filter[key] = []; };
     box.replaceChildren(
       group("TICKER", [["*", "ALL"], ...syms.map((s) => [s, s])], (v) => (v === "*" ? !filter.syms.length : filter.syms.includes(v)),
         (v) => (v === "*" ? all("syms")() : (filter.syms = toggleIn(filter.syms, v)))),
       group("LINE", [["*", "ALL"], ...tfs.map((t) => [t, ROW_LABEL[t]])], (v) => (v === "*" ? !filter.tfs.length : filter.tfs.includes(v)),
         (v) => (v === "*" ? all("tfs")() : (filter.tfs = toggleIn(filter.tfs, v)))),
-      group("INDICATOR", [["*", "ALL"], ...B.BOARD], (v) => (v === "*" ? !filter.keys.length : filter.keys.includes(v)),
+      group("INDICATOR", [["*", "ALL"], ["level", "LEVELS"], ...B.BOARD], (v) => (v === "*" ? !filter.keys.length : filter.keys.includes(v)),
         (v) => (v === "*" ? all("keys")() : (filter.keys = toggleIn(filter.keys, v)))),
       group("TURNED", [["g", "GREEN"], ["r", "RED"], ["w", "NEUTRAL", "Also log turns to neutral as alerts (toasts and the count on the tab)"]],
         (v) => filter.turned.includes(v), (v) => {
@@ -266,6 +297,13 @@ export function createSignals(app) {
       sym.addEventListener("click", () => app.openSymbol(e.sym));
       const td1 = el("td"); td1.append(sym);
       const what = el("td", "lg-what");
+      if (e.key === "level") {
+        what.append(tag(e), el("b", "", levelLine(e)), el("small", "", e.text));
+        what.colSpan = B.BOARD.length + 1;
+        tr.append(td0, td1, el("td", "sb-tf", ROW_LABEL[e.tf]), what);
+        table.append(tr);
+        continue;
+      }
       what.append(squareOf(e.from === 0 ? 0 : e.from * 0.6, e.key), el("span", "lg-arrow", "→"), square({ s: e.s, text: e.text }, e.key),
         el("b", "", `${labelOf(e.key)} turned ${WORD[e.to]}`), el("small", "", e.text));
       tr.append(td0, td1, el("td", "sb-tf", ROW_LABEL[e.tf]), what);
@@ -299,8 +337,8 @@ export function createSignals(app) {
     const box = $("sb-toasts");
     for (const e of list.slice(0, 3)) {
       const t = el("button", `toast ${e.to > 0 ? "g" : e.to < 0 ? "r" : "w"}`);
-      t.append(square({ s: e.s, text: e.text }, e.key), el("b", "", `${e.sym} · ${ROW_LABEL[e.tf]}`),
-        el("span", "", `${labelOf(e.key)} turned ${WORD[e.to]}`));
+      t.append(e.key === "level" ? tag(e) : square({ s: e.s, text: e.text }, e.key), el("b", "", `${e.sym} · ${ROW_LABEL[e.tf]}`),
+        el("span", "", lineOf(e)));
       t.addEventListener("click", () => { t.remove(); app.showSignals(); });
       box.prepend(t);
       setTimeout(() => t.classList.add("out"), 9000);
@@ -317,7 +355,7 @@ export function createSignals(app) {
 
   function notify(list) {
     if (!cfg.notify || typeof Notification === "undefined" || Notification.permission !== "granted" || !list.length) return;
-    const body = list.slice(0, 4).map((e) => `${e.sym} ${ROW_LABEL[e.tf]}: ${labelOf(e.key)} turned ${WORD[e.to]}`).join("\n")
+    const body = list.slice(0, 4).map((e) => `${e.sym} ${ROW_LABEL[e.tf]}: ${lineOf(e)}`).join("\n")
       + (list.length > 4 ? `\n+${list.length - 4} more` : "");
     try { new Notification(list.length === 1 ? "optlab signal" : `optlab: ${list.length} signals`, { body, tag: "optlab-signals" }); } catch { /* not allowed here */ }
   }

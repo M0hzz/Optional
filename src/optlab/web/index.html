@@ -163,6 +163,9 @@
         </div>
         <div class="sb-wrap" id="sb-board"></div>
         <p class="hint" id="sb-empty" hidden>No tickers yet. Open a tab with a ticker, or turn on MONITOR &amp; CHAINS.</p>
+        <p class="hint">The card under each ticker is the level read: what price is doing at the 30-minute and 1-hour
+          support and resistance (testing, broke, bounce, failed break), the chance a test breaks (tests break about half
+          the time, so it stays between 25% and 75%), and whether the 1-15 minute trend agrees with the 30m-1h one.</p>
         <p class="hint">Each square is one indicator on that line's candles. The deeper the colour, the stronger the reading,
           measured against the ticker's own typical move per candle. VWAP: close above (green) or below (red) the 20-bar
           moving VWAP. S&amp;D ZONE: inside an unbroken demand zone (green) or supply zone (red). A zone forms when the close
@@ -222,6 +225,7 @@
     </section>
 
     <section class="panel" id="pick" hidden>
+      <div class="lr-box" id="lr-pick" title="Support and resistance from the 30-minute and 1-hour bars"></div>
       <div class="sig-head"><span class="k" id="sig-pick-when">NOW</span><span class="k" id="sig-pick-src">TREND ON DAILY BARS</span></div>
       <div class="signals" id="sig-pick"></div>
       <h2><span class="step">1</span> PICK YOUR CONTRACT</h2>
@@ -350,6 +354,7 @@
               <div><span class="k">DAYS LEFT</span><span class="v" id="sim-left"></span></div>
             </div>
           </div>
+          <div class="lr-box" id="lr-deck" title="Support and resistance from the 30-minute and 1-hour bars (now, not simulated)"></div>
           <div class="sig-head"><span class="k" id="sig-sim-when">SIGNALS · NOW</span><span class="k">move a lever or play a scenario: they update</span></div>
           <div class="signals compact" id="sig-sim"></div>
           <div class="chart-bar">

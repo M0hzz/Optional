@@ -1,0 +1,93 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as LR from "../src/optlab/web/levelread.js";
+
+// bars from a list of closes, each a small candle around its close
+const path = (closes, wick = 0.1) => closes.map((c, i) => ({ d: `b${i}`, o: i ? closes[i - 1] : c, h: Math.max(c, i ? closes[i - 1] : c) + wick, l: Math.min(c, i ? closes[i - 1] : c) - wick, c, v: 1000 }));
+const BAND = 0.25, BOUNCE = 1;
+
+test("30-minute bars pair the 15-minute ones within each session", () => {
+  const m15 = ["09:30", "09:45", "10:00", "10:15", "15:45"].map((t, k) => ({ d: `2026-12-01T${t}`, o: 10 + k, h: 11 + k, l: 9 + k, c: 10.5 + k, v: 100 }));
+  const m30 = LR.to30m(m15);
+  assert.deepEqual(m30.map((b) => b.d), ["2026-12-01T09:30", "2026-12-01T10:00", "2026-12-01T15:30"]);
+  assert.deepEqual([m30[0].o, m30[0].h, m30[0].l, m30[0].c, m30[0].v], [10, 12, 9, 11.5, 200]);
+});
+
+test("a support test, a break and a bounce", () => {
+  // coming down from 103 to sit on 100
+  const testing = LR.classify(path([103, 102.5, 102, 101.5, 101, 100.6, 100.3, 100.2, 100.15, 100.1]), 100, BAND, BOUNCE);
+  assert.equal(testing.kind, "support-test");
+  assert.equal(testing.role, "support");
+  // closes under 99.75 and stays there
+  const broke = LR.classify(path([103, 102, 101.5, 101, 100.5, 100.2, 99.6, 99.2, 99, 98.8]), 100, BAND, BOUNCE);
+  assert.equal(broke.kind, "support-broke");
+  assert.equal(broke.at, 6, "the first close under the band");
+  // touches 100 and climbs back over a bounce's distance
+  const bounce = LR.classify(path([103, 102, 101, 100.5, 100.2, 100.1, 100.6, 101.2, 101.6, 102]), 100, BAND, BOUNCE);
+  assert.equal(bounce.kind, "support-bounce");
+  assert.ok(!bounce.falseBreak);
+  // closes under it, then gets back above: a false break, counted as a bounce
+  const reclaim = LR.classify(path([103, 102, 101, 100.4, 99.5, 99.4, 100.2, 100.6, 101, 101.4]), 100, BAND, BOUNCE);
+  assert.equal(reclaim.kind, "support-bounce");
+  assert.equal(reclaim.falseBreak, true);
+  // never near it
+  assert.equal(LR.classify(path([105, 105.5, 106, 105.8, 106.2, 106, 106.4, 106.1, 106.3, 106.5]), 100, BAND, BOUNCE), null);
+});
+
+test("resistance: tested, broken, and a failed break", () => {
+  const up = (xs) => path(xs.map((x) => 200 - x));           // the support paths turned upside down around 100
+  assert.equal(LR.classify(up([103, 102.5, 102, 101.5, 101, 100.6, 100.3, 100.2, 100.15, 100.1]), 100, BAND, BOUNCE).kind, "resistance-test");
+  assert.equal(LR.classify(up([103, 102, 101.5, 101, 100.5, 100.2, 99.6, 99.2, 99, 98.8]), 100, BAND, BOUNCE).kind, "resistance-broke");
+  const failed = LR.classify(up([103, 102, 101, 100.4, 99.5, 99.4, 100.2, 100.6, 101, 101.4]), 100, BAND, BOUNCE);
+  assert.equal(failed.kind, "resistance-failed");
+  assert.equal(failed.falseBreak, true);
+  // three separate pokes at it in the window
+  const flat = (xs) => xs.map(([c, h], i) => ({ d: `w${i}`, o: c, h, l: c - 0.1, c, v: 1000 }));
+  const worn = LR.classify(flat([[95, 95.1], [96, 96.1], [99.5, 99.9], [99, 99.1], [99.6, 99.95], [99, 99.1], [99.5, 99.9], [99.1, 99.2], [99.2, 99.3], [99.3, 99.4], [99.4, 99.5]]), 100, BAND, BOUNCE, 9);      // a window that starts before the first poke
+  assert.equal(worn.kind, "resistance-test");
+  assert.equal(worn.tests, 3);
+});
+
+test("trend verdicts combine into one bias", () => {
+  assert.deepEqual(LR.combine(["up", "up"]), { bias: "up", strong: true });
+  assert.deepEqual(LR.combine(["up", "flat"]), { bias: "up", strong: false });
+  assert.deepEqual(LR.combine(["up", "down"]), { bias: "flat", strong: false });
+  assert.deepEqual(LR.combine([]), { bias: "flat", strong: false });
+});
+
+test("the read: levels from 1-hour bars, events on 30-minute bars, odds when testing", () => {
+  const pad = (n) => String(n).padStart(2, "0");
+  // 1-hour bars: 20 sessions ranging 100-110 with a floor at 100 touched several times
+  const h1 = [];
+  for (let d = 0; d < 24; d++) for (let k = 0; k < 7; k++) {
+    const c = 105 + 5 * Math.sin((d * 7 + k) / 3);
+    h1.push({ d: `2026-11-${pad(1 + d)}T${pad(9 + k)}:30`, o: c, h: c + 0.4, l: c - 0.4, c, v: 5000 });
+  }
+  // 15-minute bars for the last few sessions: drifting down to sit on the floor
+  const m15 = [];
+  for (let d = 0; d < 6; d++) for (let k = 0; k < 26; k++) {
+    const t = d * 26 + k, c = Math.max(99.68, 106 - t * 0.05);
+    m15.push({ d: `2026-12-${pad(1 + d)}T${pad(Math.floor((570 + 15 * k) / 60))}:${pad((570 + 15 * k) % 60)}`, o: c + 0.03, h: c + 0.1, l: c - 0.1, c, v: 1000 });
+  }
+  const r = LR.levelRead({ h1, m15 }, 99.68);
+  assert.ok(r, "a read");
+  assert.ok(r.event, JSON.stringify({ s: r.support, res: r.resistance }));
+  assert.equal(r.event.kind, "support-test");
+  assert.ok(r.odds.chance >= 25 && r.odds.chance <= 75);
+  assert.ok(r.odds.reasons.length > 0);
+  assert.match(r.note, /^TESTING SUPPORT \d+\.\d\d: \d+% chance it breaks/);
+  assert.match(r.note, /30m–1h trend/);
+  assert.equal(LR.levelRead({ h1: h1.slice(0, 10), m15 }, 100), null, "not enough 1-hour history");
+});
+
+test("odds stay modest: every reason at once still lands inside the range, and the words follow the chance", async () => {
+  const { W, ODDS_RANGE, oddsWord } = await import("../src/optlab/web/levelread.js");
+  const up = Object.entries(W).filter(([k]) => k !== "base").reduce((a, [, w]) => a + Math.max(0, w) * (w > 0 ? 1 : 0), W.base);
+  const dn = Object.entries(W).filter(([k]) => k !== "base").reduce((a, [, w]) => a + Math.min(0, w), W.base);
+  // the weights alone stay near even (the clamp to 25-75% does the rest)
+  assert.ok(100 / (1 + Math.exp(-up)) < 70 && 100 / (1 + Math.exp(-dn)) > 15);
+  assert.deepEqual(ODDS_RANGE, [25, 75]);
+  assert.equal(oddsWord(60), "leans break");
+  assert.equal(oddsWord(50), "about even");
+  assert.equal(oddsWord(40), "leans hold");
+});

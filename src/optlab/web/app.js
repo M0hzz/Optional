@@ -4,6 +4,8 @@ import * as LV from "./levels.js";
 import { PriceChart } from "./chart.js";
 import { createHome } from "./home.js";
 import { createSignals } from "./signals.js";
+import { createLevelFeed } from "./levelfeed.js";
+import { levelCard } from "./levelui.js";
 import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
 import * as DC from "./decide.js";
@@ -674,7 +676,24 @@ function renderTab() {
   if (st.summary) renderExps();
   renderLadder();
   renderSignals("sig-pick", barsNow(st), "NOW", st.levels.rel_volume);
+  renderLevelRead();
   onQuote();
+}
+
+// ---------------------------------------------------------------- the level read (levelread.js)
+// What price is doing at the 30m-1h support and resistance, on the tab: above the TREND cards and in the deck.
+let levelFeed = null, levelBusy = false;
+function renderLevelRead() {
+  if (view !== "tab" || !st?.sym || !levelFeed) return;
+  const r = levelFeed.read(st.sym, st.spot), err = levelFeed.error(st.sym);
+  for (const id of ["lr-pick", "lr-deck"]) $(id)?.replaceChildren(levelCard(r, { error: err, compact: id === "lr-deck" }));
+  if (!r && !err) pollLevelRead();      // a tab just opened: fetch now rather than at the next 20 s tick
+}
+async function pollLevelRead() {
+  if (levelBusy || document.hidden || view !== "tab" || !st?.sym || !levelFeed) return;
+  levelBusy = true;
+  try { await levelFeed.refresh([st.sym]); } finally { levelBusy = false; }
+  renderLevelRead();
 }
 
 function showLive(d) {
@@ -1507,8 +1526,9 @@ home = createHome({
   currentSide: () => ({ bars: st.bars, changePct: st.summary?.change_pct ?? null,
                         verdict: readBoard(barsNow(st))?.verdict.value }),
 });
+levelFeed = createLevelFeed(api);
 signals = createSignals({
-  $, api, tone, openSymbol, showSignals, onSignals: () => view === "signals", volRead,
+  $, api, levels: levelFeed, tone, openSymbol, showSignals, onSignals: () => view === "signals", volRead,
   volProfile: (s) => volume.profile(s, DC.marketClock()), clock: () => DC.marketClock(),
   tabSymbols: () => tabs.filter((t) => t.sym).map((t) => ({ sym: t.sym, position: !!t.pick })),
   monitorSymbols: () => home.symbols(),
@@ -1531,6 +1551,7 @@ home.refresh().then(() => { lastPoll = Date.now(); renderFresh(); });
 schedulePoll();
 checkVersion();
 setInterval(renderFresh, 1000);
+setInterval(pollLevelRead, 20000);
 setInterval(livePoll, LIVE_MS);
 livePoll();
 setInterval(() => { if (!document.hidden) checkVersion(); }, 60000);

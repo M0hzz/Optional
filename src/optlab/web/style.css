@@ -587,3 +587,24 @@ table.scan-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 
 
 .tl-missing { display: flex; align-items: center; padding-left: 8px; font-size: 10px; color: var(--dim); }
+
+/* ---------------------------------------------------------------- the level read (levelui.js) */
+.lr { background: #050816; border: 2px solid var(--grid); border-left: 4px solid var(--dim); border-radius: 3px; padding: 8px 10px; margin: 0 0 8px; text-align: left; }
+.lr.lr-g { border-left-color: var(--lime); } .lr.lr-r { border-left-color: var(--red); } .lr.lr-w { border-left-color: var(--amber); }
+.lr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.lr-word { font-size: 13px; letter-spacing: 0.08em; }
+.lr-g .lr-word { color: var(--lime); } .lr-r .lr-word { color: var(--red); } .lr-w .lr-word { color: var(--amber); } .lr-n .lr-word { color: var(--dim); }
+.lr-px { font-size: 15px; font-weight: 800; color: var(--ink); }
+.lr-conf, .lr-odds, .lr-chip { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; padding: 2px 6px; border-radius: 3px; border: 1px solid var(--dim); color: var(--dim); }
+.lr-conf.yes { border-color: var(--ink); color: var(--ink); }
+.lr-odds.hi { border-color: var(--red); color: var(--red); } .lr-odds.lo { border-color: var(--lime); color: var(--lime); } .lr-odds.mid { border-color: var(--amber); color: var(--amber); }
+.lr-trends { display: inline-flex; gap: 6px; margin-left: auto; }
+.lr-chip.up { border-color: var(--lime); color: var(--lime); } .lr-chip.down { border-color: var(--red); color: var(--red); }
+.lr-note { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--ink); }
+.lr-why { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--dim); }
+.lr-why i { font-style: normal; font-weight: 800; font-size: 9px; letter-spacing: 0.08em; display: inline-block; min-width: 58px; }
+.lr-why .brk i { color: var(--red); } .lr-why .hold i { color: var(--lime); }
+.lr-more { margin: 4px 0 0; font-size: 11px; color: var(--dim); }
+.lr-wait { font-size: 11px; color: var(--dim); }
+.sb .lr-cell { padding: 6px 0 2px !important; }
+.sb .lr-cell .lr { margin: 0; max-width: 760px; }
