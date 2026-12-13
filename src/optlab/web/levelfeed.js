@@ -4,7 +4,10 @@
 import { levelRead, levelSets, sharedWith } from "./levelread.js";
 
 const BASE = ["1m", "5m", "15m", "30m", "1h", "1d"];
-const FRESH_MS = (tf) => (tf === "1d" || tf === "1w" ? 600000 : 25000);
+// The live price is folded into each read, so the candles themselves can be a little older: the short ones every
+// minute, 15m to 1h every 2 to 3 minutes. (Every 25 s for all of them was about 9 Yahoo calls a minute per ticker.)
+const FRESH = { "1m": 60000, "5m": 60000, "15m": 120000, "30m": 150000, "1h": 180000 };
+const FRESH_MS = (tf) => FRESH[tf] || 600000;
 
 export function createLevelFeed(api) {
   const store = new Map();                    // "SYM|tf" -> {bars, at, err}

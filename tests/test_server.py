@@ -105,7 +105,11 @@ def test_cache_serves_the_last_good_answer_when_a_refresh_fails():
     assert cache.get("a", make) == (1, False) and cache.get("a", make) == (1, False) and len(calls) == 1
     now[0] = 11
     assert cache.get("a", make) == (1, True)                 # refresh failed: stale, not an error
-    assert cache.get("a", make) == (3, False)
+    now[0] = 20
+    assert cache.get("a", make) == (1, True) and len(calls) == 2, "failed 9 s ago: the source isn't asked again yet"
+    assert cache.age("a") == 20
+    now[0] = 42
+    assert cache.get("a", make) == (3, False)                # 31 s after the failure: asked again
     with pytest.raises(market.MarketError):
         market.Cache(10).get("b", lambda: (_ for _ in ()).throw(market.MarketError("down")))
 
@@ -292,3 +296,70 @@ def test_earnings(monkeypatch):
     assert len(calls) == 10                                     # read once, then kept
     c.get("/api/earnings?symbols=nvda")
     assert len(calls) == 10
+
+
+def test_cache_waits_before_retrying_a_source_with_nothing_to_fall_back_on():
+    now, calls = [0.0], []
+    cache = market.Cache(10, clock=lambda: now[0])
+
+    def down():
+        calls.append(1)
+        raise market.MarketError("HTTP 429")
+    for _ in range(3):
+        with pytest.raises(market.MarketError, match="429"):
+            cache.get("x", down)
+    assert len(calls) == 1
+    now[0] = 31
+    with pytest.raises(market.MarketError):
+        cache.get("x", down)
+    assert len(calls) == 2
+
+
+def test_network_failures_are_market_errors(monkeypatch):
+    import requests
+
+    def boom(*a, **kw):
+        raise requests.ConnectionError("no route")
+    monkeypatch.setattr(requests, "get", boom)
+    with pytest.raises(market.MarketError, match="Couldn't reach query1.finance.yahoo.com"):
+        market._get("https://query1.finance.yahoo.com/v8/finance/chart/SPY")
+
+
+def test_health_tracks_each_source():
+    now = [100.0]
+    h = market.Health(clock=lambda: now[0])
+    good = h.track("Yahoo prices", lambda: 1)
+    bad = h.track("CBOE options", lambda: (_ for _ in ()).throw(market.MarketError("HTTP 403")))
+    assert good() == 1
+    with pytest.raises(market.MarketError):
+        bad()
+    snap = h.snapshot()
+    assert snap["Yahoo prices"]["state"] == "up" and snap["Yahoo prices"]["last_ok"] == 100
+    assert snap["CBOE options"] == {"state": "down", "last_ok": None, "last_error": "HTTP 403", "error_at": 100, "failures": 1}
+
+
+def test_answers_say_where_they_came_from_and_how_old(client):
+    b = client.get("/api/bars/IWM?tf=1d").json()
+    assert b["source"] == "Yahoo" and b["stale"] is False and b["age"] is not None and b["age"] < 5
+    c = client.get("/api/chain/IWM").json()
+    assert c["source"] == "cboe" and c["age"] is not None
+    h = client.get("/api/health").json()
+    assert h["sources"]["Yahoo candles"]["state"] == "up" and h["sources"]["CBOE options"]["state"] == "up"
+
+
+def test_quotes_dont_hammer_yahoo_when_its_batch_fails():
+    calls = []
+
+    def batch(syms):
+        raise market.MarketError("HTTP 429")
+
+    def single(s):
+        calls.append(s)
+        raise market.MarketError("HTTP 429")
+    app = create_app(fetch_chain=lambda s: PAYLOAD, fetch_bars=lambda s, tf="1d": bars(), fetch_quotes=batch, fetch_quote=single)
+    c = TestClient(app, base_url="http://127.0.0.1:8600")
+    syms = ",".join(f"T{i}" for i in range(10))
+    for _ in range(6):
+        c.get(f"/api/quotes?symbols={syms}")
+    assert len(calls) == 10, "3 per request at most, and each ticker once per 30 s"
+    assert c.get("/api/health").json()["sources"]["Yahoo prices"]["state"] == "down"

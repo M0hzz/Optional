@@ -11,6 +11,11 @@
     GET /api/predictions             the prediction center's calls and results (PUT .../{symbol}/{slot} to make a
                                      call before its slot starts; PUT .../{symbol}/{slot}/result once it's over)
     GET /api/version                 changes when a new version is installed: open pages reload themselves
+    GET /api/health                  each data source (Yahoo candles and prices, CBOE or Tastytrade options, Nasdaq
+                                     earnings): up or down, when it last answered, and the last error
+
+Every price, candle and chain answer says where it came from (`source`) and how old the server's copy is (`age`,
+seconds), and `stale` when a refresh failed and the last good copy is being served instead.
 
 It answers only to localhost and your Tailscale name (OPTLAB_ALLOWED_HOSTS to change), so a web page you
 happen to visit can't reach it through your browser.
@@ -67,12 +72,20 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
     """`tasty`: a tasty.Tasty client for live option chains, "auto" to log in with the saved Tastytrade setup if
     there is one (python -m optlab.api does), or None for CBOE's delayed chains."""
     tasty_error = None
+    health = market.Health()
+    fetch_bars = health.track("Yahoo candles", fetch_bars)
+    fetch_quotes, fetch_quote = health.track("Yahoo prices", fetch_quotes), health.track("Yahoo prices", fetch_quote)
+    fetch_chain = health.track("CBOE options", fetch_chain)
+    fetch_earnings_day = health.track("Nasdaq earnings", fetch_earnings_day)
+    t_summary = health.track("Tastytrade options", lambda t, sym: tasty_mod.summary(t, sym))
+    t_expiration = health.track("Tastytrade options", lambda t, sym, d: tasty_mod.expiration(t, sym, d))
     if tasty == "auto":
         try:
             creds = tasty_mod.load_credentials()
             tasty = tasty_mod.Tasty(creds) if creds else None
         except market.MarketError as exc:
             tasty, tasty_error = None, str(exc)
+            health.fail("Tastytrade options", tasty_error)
     allowed = allowed_hosts or [h.strip().lower() for h in os.environ.get(
         "OPTLAB_ALLOWED_HOSTS", "localhost,127.0.0.1,::1,*.ts.net").split(",") if h.strip()]
     app = FastAPI(title="optlab sim", docs_url=None, redoc_url=None, openapi_url=None)
@@ -123,10 +136,10 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
 
         def build():
             if tasty:
-                s, _ = live_sums.get(sym, lambda: tasty_mod.summary(tasty, sym))
+                s, _ = live_sums.get(sym, lambda: t_summary(tasty, sym))
                 exps = []
                 for e in [x for x in s["expirations"] if 0 <= x["dte"] <= max_dte][:10]:
-                    got, _ = live_exps.get(f"{sym}|{e['date']}", lambda d=e["date"]: tasty_mod.expiration(tasty, sym, d))
+                    got, _ = live_exps.get(f"{sym}|{e['date']}", lambda d=e["date"]: t_expiration(tasty, sym, d))
                     exps.append(got)
                 price, source = s["price"], "tastytrade"
             else:
@@ -146,10 +159,10 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
     def chain_summary(symbol: str):
         if tasty:
             sym = market.clean_symbol(symbol)
-            c, stale = live_sums.get(sym, lambda: tasty_mod.summary(tasty, sym))
-            return {**c, "stale": stale}
+            c, stale = live_sums.get(sym, lambda: t_summary(tasty, sym))
+            return {**c, "stale": stale, "age": live_sums.age(sym)}
         c, stale = chain(symbol)
-        return {**{k: v for k, v in c.items() if k != "expirations"}, "stale": stale,
+        return {**{k: v for k, v in c.items() if k != "expirations"}, "stale": stale, "age": chains.age(market.clean_symbol(symbol)),
                 "expirations": [{"date": e["date"], "dte": e["dte"], "count": len(e["calls"]) + len(e["puts"])}
                                 for e in c["expirations"]], "source": "cboe"}
 
@@ -157,25 +170,30 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
     def chain_expiration(symbol: str, expiration: str):
         if tasty:
             sym = market.clean_symbol(symbol)
-            e, stale = live_exps.get(f"{sym}|{expiration}", lambda: tasty_mod.expiration(tasty, sym, expiration))
-            return {**e, "stale": stale}
+            e, stale = live_exps.get(f"{sym}|{expiration}", lambda: t_expiration(tasty, sym, expiration))
+            return {**e, "stale": stale, "age": live_exps.age(f"{sym}|{expiration}")}
         c, stale = chain(symbol)
         for e in c["expirations"]:
             if e["date"] == expiration:
                 return {"symbol": c["symbol"], "price": c["price"], "change_pct": c["change_pct"], "as_of": c["as_of"],
-                        "stale": stale, "source": "cboe", **e}
+                        "stale": stale, "age": chains.age(market.clean_symbol(symbol)), "source": "cboe", **e}
         raise market.MarketError(f"{c['symbol']} has no options expiring on {expiration}.")
 
     @app.get("/api/bars/{symbol}")
     def bars_route(symbol: str, tf: str = "1d"):
-        """Bars on a timeframe (1m, 5m, 15m, 1h, 1d, 1w). `levels` always comes from the daily bars: the simulator's
-        volatility and average volume are daily figures whatever the chart shows."""
+        """Bars on a timeframe (1m, 5m, 15m, 30m, 1h, 1d, 1w). `levels` always comes from the daily bars: the
+        simulator's volatility and average volume are daily figures whatever the chart shows."""
         sym = market.clean_symbol(symbol)
         if tf not in market.TIMEFRAMES:
-            raise market.MarketError("Timeframe must be 1m, 5m, 15m, 1h, 1d or 1w.")
-        daily, _ = bars["1d"].get(sym, lambda: fetch_bars(sym, "1d"))
-        b = daily if tf == "1d" else bars[tf].get(sym, lambda: market.weekly(daily) if tf == "1w" else fetch_bars(sym, tf))[0]
-        return {"symbol": sym, "tf": tf, "bars": b, "levels": market.levels(daily)}
+            raise market.MarketError("Timeframe must be 1m, 5m, 15m, 30m, 1h, 1d or 1w.")
+        daily, dstale = bars["1d"].get(sym, lambda: fetch_bars(sym, "1d"))
+        if tf == "1d":
+            b, stale, age = daily, dstale, bars["1d"].age(sym)
+        else:
+            b, stale = bars[tf].get(sym, lambda: market.weekly(daily) if tf == "1w" else fetch_bars(sym, tf))
+            age = bars[tf].age(sym)
+        return {"symbol": sym, "tf": tf, "bars": b, "levels": market.levels(daily), "source": "Yahoo",
+                "age": round(age, 1) if age is not None else None, "stale": stale}
 
     # Earnings dates for the next two weeks of weekdays, loaded in the background (the calendar answers one day at a
     # time, a couple of seconds each) and kept for 6 hours.
@@ -264,13 +282,18 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
         return {"version": f"{server_version}-{fingerprint(web_files())}"}
 
     live: dict[str, tuple[float, dict]] = {}
-    live_lock = threading.Lock()
+    live_lock, fetch_lock = threading.Lock(), threading.Lock()
+    retry_at: dict[str, float] = {}            # a ticker whose own quote failed: not asked again before this time
+    SINGLE_MAX = 3                             # at most this many one-by-one quotes per request when the batch fails
 
     @app.get("/api/quotes")
     def quotes_route(symbols: str = ""):
         """Live quotes: ?symbols=SPY,QQQ,NVDA (up to 40). The open page asks every few seconds, so tickers are
         fetched together in one batch request and reused for `quote_ttl` seconds, however many pages ask. A ticker
-        the batch doesn't know is tried on its own once; one bad ticker doesn't fail the rest."""
+        the batch doesn't know is tried on its own (a few per request, each at most every 30 s); one bad ticker
+        doesn't fail the rest. Only one fetch runs at a time and nobody waits for it: a request that finds one
+        running answers with what is held. Each quote has `age` (seconds since fetched), `time` (the last trade,
+        epoch seconds), `source` and `stale`."""
         want, out = [], {}
         for raw in [x for x in symbols.split(",") if x.strip()][:40]:
             try:
@@ -281,26 +304,39 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
         now = time.monotonic()
         with live_lock:
             missing = [s for s in want if s not in live or now - live[s][0] >= quote_ttl]
-            if missing:
+        if missing and fetch_lock.acquire(blocking=False):
+            try:
                 try:
                     got = fetch_quotes(missing)
                 except market.MarketError:
                     got = {}
-                for s in missing:
-                    if s in got:
-                        live[s] = (now, got[s])
-                    else:                               # not in the batch (or the batch failed): the single route
-                        try:
-                            q, _ = quotes.get(s, lambda s=s: fetch_quote(s))
-                            live[s] = (now, q)
-                        except market.MarketError as exc:
-                            if s not in live:
-                                out[s] = {"error": str(exc)}
+                singles = [s for s in missing if s not in got and retry_at.get(s, 0) <= now][:SINGLE_MAX]
+                for s in singles:
+                    try:
+                        got[s], _ = quotes.get(s, lambda s=s: fetch_quote(s))
+                    except market.MarketError as exc:
+                        retry_at[s] = now + 30
+                        if s not in live:
+                            out[s] = {"error": str(exc)}
+                with live_lock:
+                    for s, q in got.items():
+                        live[s] = (now, q)
+            finally:
+                fetch_lock.release()
+        now = time.monotonic()
+        with live_lock:
             for s in want:
                 if s in live and s not in out:
                     at, q = live[s]
-                    out[s] = {**q, "stale": now - at > max(quote_ttl * 5, 30)}
+                    out[s] = {**q, "source": "Yahoo", "age": round(now - at, 1), "stale": now - at > max(quote_ttl * 5, 30)}
+                elif s not in out:
+                    out[s] = {"error": "No quote yet."}
         return {"quotes": out}
+
+    @app.get("/api/health")
+    def health_route():
+        """Each data source: up or down, when it last answered (epoch seconds), its last error, failures in a row."""
+        return {"now": time.time(), "sources": health.snapshot(), "options": "tastytrade" if tasty else "cboe"}
 
     @app.get("/api/{rest:path}")
     def no_route(rest: str):

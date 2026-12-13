@@ -35,9 +35,16 @@ def clean_symbol(symbol: str) -> str:
 
 
 def _get(url: str, timeout: float = 20):
+    """GET, with a network failure (timeout, refused or dropped connection) raised as a MarketError: like any other
+    answer the source couldn't give, so the caches fall back to their last good copy instead of failing."""
     import requests
+    from urllib.parse import urlsplit
 
-    return requests.get(url, timeout=timeout, headers={"User-Agent": "Mozilla/5.0 (optlab)"})
+    try:
+        return requests.get(url, timeout=timeout, headers={"User-Agent": "Mozilla/5.0 (optlab)"})
+    except requests.RequestException as exc:
+        kind = "timed out" if isinstance(exc, requests.Timeout) else "connection failed"
+        raise MarketError(f"Couldn't reach {urlsplit(url).hostname} ({kind}).") from None
 
 
 def fetch_cboe(symbol: str, get=_get, retries: int = 4, pause: float = 1.5) -> dict:
@@ -214,7 +221,8 @@ def fetch_quote(symbol: str, get=_get) -> dict:
     return {"symbol": sym, "name": meta.get("shortName") or meta.get("longName") or sym, "price": round(price, 4),
             "prev_close": round(prev, 4) if prev else None,
             "change_pct": round(100 * (price / prev - 1), 2) if prev else None,
-            "volume": int(meta.get("regularMarketVolume") or 0), "day": today.isoformat()}
+            "volume": int(meta.get("regularMarketVolume") or 0), "day": today.isoformat(),
+            "time": int(meta["regularMarketTime"])}
 
 
 YAHOO_SPARK_URL = "https://query1.finance.yahoo.com/v7/finance/spark?symbols={}&range=1d&interval=1m"
@@ -318,11 +326,14 @@ def levels(bars: list[dict], price: float | None = None) -> dict:
 
 class Cache:
     """One fetch per key every `ttl` seconds, however many browser tabs ask. On a failed refresh the last
-    good answer is served (marked stale) rather than nothing."""
+    good answer is served (marked stale) rather than nothing, and the source isn't asked again for `retry`
+    seconds (at least 30): hammering a source that is refusing requests only makes it refuse longer."""
 
-    def __init__(self, ttl: float, clock=time.monotonic):
+    def __init__(self, ttl: float, clock=time.monotonic, retry: float | None = None):
         self.ttl, self.clock = ttl, clock
+        self.retry = retry if retry is not None else max(30.0, ttl)
         self._data: dict[str, tuple[float, object]] = {}
+        self._fail: dict[str, tuple[float, MarketError]] = {}     # key -> (when it failed, the error)
         self._locks: dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
 
@@ -333,11 +344,59 @@ class Cache:
             hit = self._data.get(key)
             if hit and self.clock() - hit[0] < self.ttl:
                 return hit[1], False
+            fail = self._fail.get(key)
+            if fail and self.clock() - fail[0] < self.retry:        # failed a moment ago: don't ask again yet
+                if hit:
+                    return hit[1], True
+                raise fail[1]
             try:
                 val = make()
-            except MarketError:
+            except MarketError as exc:
+                self._fail[key] = (self.clock(), exc)
                 if hit:
                     return hit[1], True
                 raise
+            self._fail.pop(key, None)
             self._data[key] = (self.clock(), val)
             return val, False
+
+    def age(self, key: str) -> float | None:
+        """Seconds since the copy held for `key` was fetched, or None."""
+        hit = self._data.get(key)
+        return None if hit is None else max(0.0, self.clock() - hit[0])
+
+
+class Health:
+    """How each data source is doing: the last time it answered, the last time it failed and why, and how many
+    failures in a row. Up when its last answer was good."""
+
+    def __init__(self, clock=time.time):
+        self.clock = clock
+        self._s: dict[str, dict] = {}
+        self._lock = threading.Lock()
+
+    def ok(self, source: str):
+        with self._lock:
+            s = self._s.setdefault(source, {"last_ok": None, "last_error": None, "error_at": None, "failures": 0})
+            s["last_ok"], s["failures"] = self.clock(), 0
+
+    def fail(self, source: str, error: str):
+        with self._lock:
+            s = self._s.setdefault(source, {"last_ok": None, "last_error": None, "error_at": None, "failures": 0})
+            s["last_error"], s["error_at"], s["failures"] = error, self.clock(), s["failures"] + 1
+
+    def track(self, source: str, fn):
+        """fn, recording each call's outcome under `source`."""
+        def wrapped(*a, **kw):
+            try:
+                out = fn(*a, **kw)
+            except MarketError as exc:
+                self.fail(source, str(exc))
+                raise
+            self.ok(source)
+            return out
+        return wrapped
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return {k: {**v, "state": "down" if v["failures"] else "up"} for k, v in self._s.items()}

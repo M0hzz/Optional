@@ -188,6 +188,22 @@ on the expiration you're looking at, every 15 seconds. Tastytrade's quotes carry
 interest, so optlab works out IV and delta from each contract's mid price; open interest isn't shown. Without the file,
 optlab falls back to CBOE.
 
+## Is the data real?
+
+- **Source and age on everything:** next to the price, "YAHOO · 3s" (and "LAST TRADE 16:00 ET" once the last trade is
+  old, after the close or in a halt); on the chart, "YAHOO · 15 MIN CANDLES · 40s OLD". It turns amber when a little
+  old and red when stale.
+- **Stale data is loud:** a red ⚠ STALE DATA bar across the top (it stays in view as you scroll) says which source
+  isn't answering, for how long and why, and how old the price and candles on screen are. It clears itself when the
+  source is back. When optlab's own server stops answering, it says that everything on screen is frozen.
+- **Health check:** click the LIVE badge for every data source (Yahoo prices, Yahoo candles, CBOE or Tastytrade
+  options, Nasdaq earnings): up or down, when it last answered, and its last error. The same is at `/api/health`.
+- **One server fetches for every tab:** each source is asked at most once per refresh however many tabs are open.
+  When a source fails, the last good copy is served (marked stale) and the source is left alone for 30 seconds,
+  instead of being asked again by every request. A dropped connection or timeout counts as a failure like any other
+  (it used to make the server answer "Something went wrong"), and when Yahoo's batch price request fails, at most 3
+  tickers are retried one by one per request (it used to retry every ticker, every 3 seconds).
+
 ## Live and delayed
 
 Stock prices are live everywhere: tab headers, the home page, the dock, the signal board and the trend on every

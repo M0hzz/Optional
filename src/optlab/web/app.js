@@ -7,6 +7,7 @@ import { createSignals } from "./signals.js";
 import { createLevelFeed } from "./levelfeed.js";
 import { levelCard } from "./levelui.js";
 import { tfShort, longTermLevels, mergeLongTerm } from "./levelread.js";
+import * as DH from "./datahealth.js";
 import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
 import * as DC from "./decide.js";
@@ -324,6 +325,7 @@ async function loadBars(t) {
     t.bars = b.bars;
     t.levels = b.levels;
     t.barsAt = Date.now();
+    t.barsMeta = { source: b.source || "Yahoo", age: b.age, stale: !!b.stale, recv: Date.now(), tf };
     computeLevels(t);
   } catch (e) {
     if (t === st && view === "tab") say(e.message, true);
@@ -383,6 +385,7 @@ async function pollNow() {
     if (view === "predict" || predict.pending()) await predict.refresh();
     if (view === "signals" && sigSub === "tl") await timelapse.refresh();
     await loadEarnings();
+    await loadHealth();
   } catch { failed = true; }
   polling = false;
   pollFailed = failed;
@@ -526,7 +529,8 @@ async function livePoll() {
   liveBusy = true;
   try {
     const r = await api(`/api/quotes?symbols=${encodeURIComponent(syms.slice(0, 40).join(","))}`);
-    for (const [sym, q] of Object.entries(r.quotes)) if (!q.error) live.set(sym, q);
+    const recv = Date.now();
+    for (const [sym, q] of Object.entries(r.quotes)) if (!q.error) live.set(sym, { ...q, recv });
     volume.refresh(syms.slice(0, 40));                // not awaited: at most once a minute per ticker
     for (const t of tabs) {
       const q = t.sym && live.get(t.sym);
@@ -551,7 +555,30 @@ async function livePoll() {
 }
 
 // "UPDATED 4s AGO" in the header, ticking every second; amber when updates stop arriving.
+// ---------------------------------------------------------------- is the data real (datahealth.js)
+let health = null;
+async function loadHealth() {
+  try { health = { ...(await api("/api/health")), recv: Date.now() }; } catch { /* the banner says the server is silent */ }
+}
+function renderData() {
+  const now = Date.now(), open = DC.marketClock().open, q = st?.sym ? live.get(st.sym) : null;
+  const chip = DH.quoteChip(q, open, now), src = $("live-src");
+  src.textContent = chip.text; src.className = `live-src ${chip.cls}`; src.title = chip.title || "";
+  const list = DH.problems({ health, sym: st?.sym, open, now, lastAnswer: Math.max(lastLive, lastPoll) || now,
+                             quote: view === "tab" ? q : null, bars: view === "tab" ? st?.barsMeta : null });
+  const bar = $("stale");
+  bar.hidden = !list.length;
+  if (list.length) {
+    bar.className = `stale-bar ${list.some((x) => x.level === "down") ? "down" : ""}`;
+    bar.replaceChildren(Object.assign(document.createElement("b"), { textContent: "⚠ STALE DATA" }),
+      ...list.map((x) => Object.assign(document.createElement("span"), { textContent: x.text })));
+  }
+  $("fresh").classList.toggle("bad", list.some((x) => x.level === "down"));
+  if (!$("health").hidden) $("health").replaceChildren(DH.healthPanel(health, now));
+}
+
 function renderFresh() {
+  renderData();
   const el = $("fresh");
   const last = Math.max(lastLive, lastPoll);
   if (!last) { el.textContent = "CONNECTING…"; return; }
@@ -1273,6 +1300,7 @@ function drawChart(view) {
     svwap: u.intraday && st.overlays.svwap !== false ? sessionVWAP(bars) : null,
     vwapZones: st.overlays.vwap !== false ? vwapZonesOf(bars) : null,
     longLevels: longTermOf(),
+    dataNote: st.barsMeta ? { text: `${st.barsMeta.source.toUpperCase()} · ${LV.TF_LABEL[st.tf] || st.tf} CANDLES · ${DH.ageText(DH.ageNow(st.barsMeta))} OLD${st.barsMeta.stale ? " · STALE: REFRESH FAILED" : ""}`, stale: st.barsMeta.stale } : null,
     rvol: u.intraday && st.osc !== "none" ? todRVOL(bars).rvol : null,
     frvp: st.overlays.frvp !== false ? volumeProfile(bars) : null,
     defaultBars: LV.rangeBars(st.tf, st.range),
@@ -1622,6 +1650,13 @@ signals.refresh();
 if (view === "signals" && sigSub === "tl") timelapse.refresh();
 predict.refresh();
 home.refresh().then(() => { lastPoll = Date.now(); renderFresh(); });
+loadHealth().then(renderData);
+$("fresh").addEventListener("click", () => {
+  const h = $("health"), open = h.hidden;
+  h.hidden = !open;
+  $("fresh").setAttribute("aria-expanded", open);
+  if (open) { loadHealth().then(renderData); renderData(); }
+});
 schedulePoll();
 checkVersion();
 setInterval(renderFresh, 1000);

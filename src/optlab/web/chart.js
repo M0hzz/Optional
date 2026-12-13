@@ -421,6 +421,12 @@ export class PriceChart {
         g.fillStyle = lv.tf === "1w" ? C.week : C.day; g.fillText(t, x + 5, y);
       });
     }
+    // where the candles came from and how old they are (bottom left of the price pane); red when stale
+    if (m.dataNote) {
+      const t = m.dataNote.text, w = g.measureText(t).width + 10;
+      g.fillStyle = m.dataNote.stale ? "rgba(255, 59, 92, 0.9)" : "rgba(5, 8, 22, 0.8)"; g.fillRect(x0 + 4, P.bot - 18, w, 14);
+      g.fillStyle = m.dataNote.stale ? "#fff" : C.axis; g.fillText(t, x0 + 9, P.bot - 7);
+    }
     // legend (top left)
     let lx = x0 + 6;
     const legend = [...overlays.filter((o) => o[3]).map((o) => [o[3], o[1]])];

@@ -16,15 +16,18 @@
       <input id="sym" name="sym" maxlength="8" placeholder="TICKER" spellcheck="false" autocapitalize="characters">
       <button class="btn go" type="submit">LOAD</button>
     </form>
-    <span class="fresh" id="fresh" role="status" aria-live="off">CONNECTING…</span>
+    <button class="fresh" id="fresh" type="button" aria-expanded="false" aria-controls="health" title="Click for the data sources' health">CONNECTING…</button>
     <div class="live" id="live" hidden>
       <span class="dot" id="dot"></span>
       <span class="live-sym" id="live-sym"></span>
       <span class="live-px" id="live-px"></span>
       <span class="live-chg" id="live-chg"></span>
+      <span class="live-src" id="live-src"></span>
       <span class="live-vol" id="live-vol"></span>
       <span class="live-note" id="live-note" title="The stock price is live. Option quotes come from CBOE 15 minutes late; the P&amp;L shown is a live estimate from the stock's price now.">LIVE · OPTIONS 15 MIN DELAYED</span>
     </div>
+    <div class="stale-bar" id="stale" role="alert" hidden></div>
+    <div class="health" id="health" hidden></div>
   </header>
 
   <nav class="tabbar" aria-label="Simulations">
