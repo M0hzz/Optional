@@ -779,7 +779,7 @@ function renderLongTerm() {
   const rows = longTermOf();
   const head = document.createElement("div");
   head.className = "lt-head";
-  head.innerHTML = `<span class="k">LONG-TERM LEVELS</span><span class="k">distance · in daily ranges (ATR) · ${LV.TF_LABEL[st.tf]} levels in the way</span>`;
+  head.innerHTML = `<span class="k">LONG-TERM LEVELS</span><span class="k">distance · in daily ranges (ATR) · ${LV.TF_LABEL[st.tf]} levels in the way · ◆ on this chart too</span>`;
   if (!rows.length) {
     const p = document.createElement("p"); p.className = "lr-wait";
     p.textContent = levelFeed?.error(st.sym) ? `Unavailable: ${levelFeed.error(st.sym)}` : "Loading the daily and weekly bars…";
@@ -795,7 +795,7 @@ function renderLongTerm() {
     const tr = document.createElement("tr");
     tr.className = `lt-${r.tf === "1w" ? "w" : "d"} ${r.kind === "R" ? "res" : "sup"}`;
     const cells = [`${r.both ? "WEEK+DAY" : r.tf === "1w" ? "WEEK" : "DAY"} ${r.kind === "R" ? "RES" : "SUP"}`, r.price.toFixed(2), pct(r.pct, 2),
-      `${r.atrs.toFixed(1)}×`, r.between === 0 ? "clear path" : `${r.between} in the way`, r.onChart ? "◆ on this chart too" : ""];
+      `${r.atrs.toFixed(1)}×`, r.between === 0 ? "clear" : `${r.between} in way`, r.onChart ? "◆" : ""];
     for (const c of cells) { const td = document.createElement("td"); td.textContent = c; tr.append(td); }
     tr.title = `${r.touches} touch${r.touches === 1 ? "" : "es"} on the ${r.tf === "1w" ? "weekly" : "daily"} chart. ${r.between} of this chart's levels sit between the price and it.`;
     table.append(tr);
