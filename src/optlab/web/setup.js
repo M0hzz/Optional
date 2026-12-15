@@ -28,9 +28,9 @@ const TF_WORD = { "1m": "1-min", "5m": "5-min", "15m": "15-min", "30m": "30-min"
 // the 95% margin. Short windows (Yahoo keeps a month or less of fine candles; daily levels, 6 months) and no VIX,
 // volume or earnings history, so this is a first look, not proof. The live scores decide.
 export const BACKTEST = {
-  "5m": { diff: 3.3, m: 4.4, n: 535, span: "5 days" }, "15m": { diff: -2.7, m: 5.1, n: 392, span: "10 days" },
-  "30m": { diff: 4.3, m: 5.0, n: 408, span: "1 month" }, "1h": { diff: 9.5, m: 7.3, n: 185, span: "1 month" },
-  "1d": { diff: -5.7, m: 10.3, n: 91, span: "6 months" },
+  "5m": { diff: 2.5, m: 4.5, n: 496, span: "5 days" }, "15m": { diff: -2.6, m: 5.8, n: 307, span: "10 days" },
+  "30m": { diff: 5.0, m: 7.2, n: 197, span: "1 month" }, "1h": { diff: 8.8, m: 7.8, n: 162, span: "1 month" },
+  "1d": { diff: -7.3, m: 10.8, n: 81, span: "6 months" },
 };
 export function backtestLine(tf) {
   const b = BACKTEST[tf];

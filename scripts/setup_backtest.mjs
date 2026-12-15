@@ -4,8 +4,8 @@
 //
 //   node scripts/setup_backtest.mjs [--base http://127.0.0.1:8000] [--tf 1h] [--seed 1] SPY QQQ AAPL ...
 //
-// Needs optlab running (it reads /api/bars). Setup tested: WITH THE TREND, the bar's TREND vote (readBoard: 3 or
-// more of VWAP, S-VWAP, EMA 9, FRVP and BIAS) turning to agree with the daily trend (close above its 50-day average
+// Needs optlab running (it reads /api/bars). Setup tested: WITH THE TREND, the bar's TREND vote (readBoard: all of
+// VWAP, S-VWAP and EMA 9) turning to agree with the daily trend (close above its 50-day average
 // and above where it was 20 sessions ago for up; the mirror for down; days finished before this bar only).
 // Rows printed:
 //   RANDOM          every bar, a random direction: the baseline any setup must beat

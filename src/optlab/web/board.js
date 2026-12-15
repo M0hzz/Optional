@@ -256,9 +256,14 @@ export const boardScores = (bars) => boardAt(bars, computeBoard(bars), bars.leng
 
 // ---------------------------------------------------------------- the tab's TREND cards, the home page's lights
 // The board at the last bar as cards: {key: {tone, value, text}} (tone up / down / flat; RVOL hot / cold / flat),
-// plus `verdict` (UPTREND when 3 or more of VWAP, S-VWAP, EMA 9, FRVP and BIAS are green and outnumber the red ones,
-// DOWNTREND the other way, else MIXED) and `short` (EMA 9's tone, for the rules that ask about the short term).
-export const TREND_VOTES = ["vwap", "svwap", "ema9", "frvp", "bias"];
+// plus `verdict` (UPTREND when TREND.need or more of TREND.votes are green and outnumber the red ones, DOWNTREND the
+// other way, else MIXED) and `short` (EMA 9's tone, for the rules that ask about the short term).
+// TREND is an object so the backtest scripts can compare vote rules; nothing in the app changes it.
+// All of VWAP, S-VWAP and EMA 9 (daily and weekly have no S-VWAP: both of the other two). The value area and the
+// zone balance used to vote too; they are structure now (structure.js), and dropping them did as well or better in
+// the level-setup backtest on 5m, 30m and 1h and within the margin on 15m and daily (December 2026).
+export const TREND = { votes: ["vwap", "svwap", "ema9"], need: 3 };
+export const TREND_VOTES = TREND.votes;
 export function readBoard(bars) {
   if (!bars || bars.length < 30) return null;
   const cb = computeBoard(bars), i = bars.length - 1, sq = boardAt(bars, cb, i), c = bars[i].c, out = {};
@@ -290,9 +295,10 @@ export function readBoard(bars) {
     out.rvol = { tone: st > 0 ? "hot" : st < 0 ? "cold" : "flat", value: `${rv.toFixed(2)}×`,
                  text: `${rv >= 2 ? "exceptional" : st > 0 ? "busy" : st < 0 ? "quiet" : "normal"} session so far` };
   }
-  const votes = TREND_VOTES.filter((k) => out[k]);
+  const votes = TREND.votes.filter((k) => out[k]);
   const ups = votes.filter((k) => out[k].tone === "up").length, downs = votes.filter((k) => out[k].tone === "down").length;
-  const v = ups >= 3 && ups > downs ? "up" : downs >= 3 && downs > ups ? "down" : "flat";
+  const n = Math.min(TREND.need, votes.length);
+  const v = ups >= n && ups > downs ? "up" : downs >= n && downs > ups ? "down" : "flat";
   out.verdict = { tone: v, value: v === "up" ? "UPTREND" : v === "down" ? "DOWNTREND" : "MIXED", text: `${ups} up, ${downs} down of ${votes.length} (${votes.map((k) => BOARD.find(([x]) => x === k)?.[1] ?? RETIRED[k]).join(", ")})` };
   out.short = out.ema9 ? { ...out.ema9 } : null;
   return out;

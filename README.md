@@ -9,8 +9,8 @@ Pick a call or put straight from the live option chain, then pull levers and pla
    dashed once broken), S-VWAP, FRVP, EMA 9/21 and SMA 50/200 lines.
    The cards beside it read the signal board on the tab's timeframe: VWAP, EMA 9, VOLUME and STRUCTURE (where price
    is against its levels, zones and value area, and the latest behaviour there; see Structure below). The TREND card
-   still votes VWAP, S-VWAP, EMA 9, the value area and the zone balance: 3 or more up, and more up than down, is an
-   UPTREND; the same down a DOWNTREND; otherwise MIXED. The same cards read the simulated bars as a scenario plays,
+   is UPTREND when VWAP, S-VWAP and EMA 9 all point up (daily and weekly have no S-VWAP: the other two), DOWNTREND
+   when they all point down, otherwise MIXED. The same cards read the simulated bars as a scenario plays,
    and the events under the chart are those indicators firing (VWAP, EMA 9 and S-VWAP crosses, ±2σ stretches, breaks out
    of the value area, new zones).
    **Support and resistance follow the timeframe:** a 15-minute chart has its own levels, different from the 30-minute
@@ -137,8 +137,7 @@ REJECTED AT (wicked into it and closed away), BACK IN VALUE (re-entered the valu
 GAP FILLED. ▲ means it points up, ▼ down; each carries its volume against the last 20 candles. The board's STRUCTURE
 column, the tab's STRUCTURE card, the home monitor cards, the timelapse's STRUCTURE block, AFTER A CHANGE, the replay
 and the alert log all show the same reading, and each new behaviour is logged and scored like a colour change. The old
-S&D ZONE, BIAS and FRVP squares are gone; the TREND verdict still counts the zone balance and the value area so the
-setup backtests stay comparable. `tests/structure.test.mjs` checks that a behaviour never uses a later candle.
+S&D ZONE, BIAS and FRVP squares are gone, and TREND no longer counts the zone balance or the value area. `tests/structure.test.mjs` checks that a behaviour never uses a later candle.
 
 **Timelapse:** SIGNALS → TIMELAPSE replays one ticker's board squares over time, a STRUCTURE block first (one lane per
 timeframe, ▲/▼ marks at each behaviour, bigger on heavy volume, with every behaviour listed), then one block per
@@ -333,9 +332,10 @@ First results (12 tickers, December 2026):
   daily trend's direction at any time did worse than random on hourly candles over 6 months (−4.0 ±1.5 points).
 - **Level events as such: no edge** on any timeframe (within a point of random). Short setups won and long ones
   lost, and SPY fell over the period, so the level setups are compared with random entries in the same direction.
-- **GOOD SETUP** (Step 3's rules) against same-direction random entries: 1h levels **+9.5 ±7.3** points of win rate,
-  30m +4.3 ±5.0, 5m +3.3 ±4.4, 15m −2.7 ±5.1, daily −5.7 ±10.3. Only the 1h result is clear, and one clear result
-  in five can be luck. The windows are short (a month or less of fine candles) and have no VIX, volume or earnings
+- **GOOD SETUP** (Step 3's rules) against same-direction random entries: 1h levels **+8.8 ±7.8** points of win rate,
+  30m +5.0 ±7.2, 5m +2.5 ±4.5, 15m −2.6 ±5.8, daily −7.3 ±10.8. Only the 1h result is clear, and one clear result
+  in five can be luck. (Re-run after TREND dropped the value-area and zone votes; on the same candles the old 5-vote
+  TREND gave 1h +8.1, 30m +4.7, 5m +1.7, 15m −1.2, daily −5.6, all within each other's margins.) The windows are short (a month or less of fine candles) and have no VIX, volume or earnings
   history. Each good setup's card says what the backtest found on its timeframe. The live scores decide.
 
 ## Are options cheap or expensive?

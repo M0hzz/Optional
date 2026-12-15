@@ -169,14 +169,14 @@ test("the tab's TREND cards come from the board: a steady climb is an uptrend", 
   assert.equal(r.verdict.value, "UPTREND", JSON.stringify(r.verdict));
   assert.equal(r.vwap.tone, "up"); assert.equal(r.ema9.value, "ABOVE");
   assert.equal(r.short.tone, r.ema9.tone, "the short term is EMA 9");
-  assert.match(r.verdict.text, /of 5/);
+  assert.match(r.verdict.text, /of 3 \(VWAP, S-VWAP, EMA 9\)/);
   assert.equal(B.readBoard(up.slice(0, 20)), null, "not before 30 bars");
   const down = up.map((b, i, a) => ({ ...a[a.length - 1 - i], d: b.d }));
   assert.equal(B.readBoard(down).verdict.value, "DOWNTREND");
-  // daily bars: no S-VWAP, still a verdict from the other four
+  // daily bars: no S-VWAP, the other two decide
   const daily = up.slice(0, 120).map((b, i) => ({ ...b, d: `2026-${pad(1 + Math.floor(i / 28))}-${pad(1 + (i % 28))}` }));
   const rd = B.readBoard(daily);
-  assert.equal(rd.svwap, undefined); assert.match(rd.verdict.text, /of 4/);
+  assert.equal(rd.svwap, undefined); assert.match(rd.verdict.text, /of 2/); assert.equal(rd.verdict.value, "UPTREND");
 });
 
 test("simulated closes become bars at the next bar times; events fire on the board's indicators", () => {
