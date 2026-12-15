@@ -756,3 +756,23 @@ button.fresh { font: inherit; font-size: 10px; background: transparent; cursor: 
 .rp-hiding .tl-now, .rp-hiding .tl-changes, .rp-hiding .fs { visibility: hidden; }
 @media (max-width: 720px) { .rp-board { display: block; overflow-x: auto; } }
 .rp-range { height: 18px; background: transparent; }
+/* structure: a place and a behaviour, never a colour */
+.sb-st-h { text-align: left !important; }
+.sb-st { min-width: 210px; text-align: left; }
+.stc { display: inline-flex; flex-direction: column; gap: 1px; max-width: 280px; padding: 3px 8px; border: 1px solid #2c3a7a; border-left: 3px solid #c77dff; border-radius: 3px; background: #070c20; font-size: 10px; line-height: 1.35; text-align: left; }
+.stc b { color: #eaf6ff; font-size: 10px; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stc small { color: var(--dim); }
+.stc-ev { color: var(--amber); font-weight: 700; white-space: nowrap; } .stc-ev em { font-style: normal; color: var(--cyan); font-weight: 400; }
+.stc.pulse { box-shadow: 0 0 0 1px var(--amber); }
+.sig.struct { grid-column: span 2; border-left-color: #c77dff; }
+.sig.struct .v { color: #eaf6ff; font-size: 15px; }
+.sig.struct .st-ev { display: block; margin: 4px 0 2px; font-size: 11px; font-weight: 700; color: var(--amber); }
+.sig.struct .st-ev.none { color: var(--dim); font-weight: 400; }
+.st-lane { overflow: visible; background: #0b1128; }
+.st-mk { position: absolute; top: 50%; transform: translate(-50%, -50%); font-style: normal; font-size: 9px; line-height: 1; color: #eaf6ff; cursor: default; }
+.st-mk.up { color: #ffd84a; } .st-mk.dn { color: #c77dff; } .st-mk.heavy { font-size: 13px; }
+.st-mk:hover { outline: 1px solid #fff; z-index: 3; }
+.st-now { color: var(--ink) !important; font-weight: 600; }
+.tl-ch.st .tl-move { color: #eaf6ff; }
+.rp-st { font-size: 11px; white-space: nowrap; } .rp-st small { color: var(--amber); }
+.mon-st { margin-top: 6px; font-size: 11px; color: var(--amber); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mon-st b { color: #eaf6ff; font-weight: 600; }

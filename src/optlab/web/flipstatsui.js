@@ -3,6 +3,7 @@
 // the finest timeframe spreads to the coarser ones and how fast; and which squares are really the same thing.
 import * as F from "./flipstats.js";
 import * as TL from "./timelapse.js";
+import * as ST from "./structure.js";
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const pct = (x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}%`;
@@ -22,7 +23,7 @@ export function compute(syms, feeds, days, out = fresh()) {
     const fine = fs[0];
     out.fine ||= fine.tf;
     for (const f of fs) {
-      const sets = { ...f.series };
+      const sets = { ...f.series, ...(f.events || {}) };      // the squares, and each structure behaviour (st:kind|dir)
       if (f === fine && fs.length > 1) for (const [k] of TL.KEYS) sets[`aligned:${k}`] = F.aligned(fs, k);
       F.collect(f.bars, sets, { keep: keepFor(f.bars), acc: (out.acc[f.tf] ||= {}) });
     }
@@ -80,11 +81,12 @@ export function statsPanel(res, { h, scope, nSyms, onH, onScope, period, loading
   hr.append(el("th", "", ""), el("th", "", "→ GREEN, LONG"), el("th", "", "→ RED, SHORT"));
   t.append(hr);
   for (const [tf, acc] of Object.entries(res.acc)) {
-    const names = Object.keys(acc).filter((k) => k !== "base" && !k.startsWith("aligned:"));
+    const names = Object.keys(acc).filter((k) => k !== "base" && !k.startsWith("aligned:") && !k.startsWith("st:"));
+    const sts = Object.keys(acc).filter((k) => k.startsWith("st:")).sort();
     const al = Object.keys(acc).filter((k) => k.startsWith("aligned:"));
-    for (const k of [...names, ...al]) {
+    for (const k of [...names, ...al, ...sts]) {
       const tr = el("tr", k.startsWith("aligned:") ? "fs-al" : "");
-      const name = k.startsWith("aligned:") ? `ALL ALIGNED ${LABEL[k.slice(8)]}` : LABEL[k];
+      const name = k.startsWith("aligned:") ? `ALL ALIGNED ${LABEL[k.slice(8)]}` : k.startsWith("st:") ? `STRUCTURE · ${ST.word(k.slice(3).split("|")[0], +k.split("|")[1])}` : LABEL[k];
       tr.append(el("th", "", `${TF_NAME[tf]} ${name}`), side(acc[k][1], acc.base[1], h), side(acc[k][-1], acc.base[-1], h));
       if (k.startsWith("aligned:")) tr.title = "Every chosen timeframe the same colour, timed on the finest timeframe's candles (a coarser candle counts once it has closed)";
       t.append(tr);

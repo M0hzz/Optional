@@ -6,6 +6,7 @@
 // ticker and candles beside each signal (a little under 50% win, since a candle reaching both is a stop). UP FIRST shows how often price simply went up
 // first at those same moments, so a signal that only "works" because the market rose stands out.
 import * as B from "./board.js";
+import * as ST from "./structure.js";
 
 const LEVEL_LABEL = {
   support_test: "TESTING SUPPORT", resistance_test: "TESTING RESISTANCE", support_broke: "SUPPORT BROKE",
@@ -19,7 +20,14 @@ const TF_ORDER = ["all", "1m", "5m", "15m", "30m", "1h", "1d", "1w"];
 export const MIN_N = 30;           // fewer decided signals than this: too few to tell anything
 const OUTCOME = { target: "TARGET", stop: "STOP", timeout: "TIMED OUT", lost: "NO DATA" };
 
-export const signalLabel = (key) => LEVEL_LABEL[key] || B.BOARD.find(([k]) => k === key)?.[1] || key.toUpperCase();
+export const signalLabel = (key) => LEVEL_LABEL[key] || B.BOARD.find(([k]) => k === key)?.[1] || (B.RETIRED[key] ? `${B.RETIRED[key]} (retired colour)` : null) || structLabel(key) || key.toUpperCase();
+
+// A structure behaviour's key: "st_failed_break_up" (its direction is part of what it is).
+export const structKey = (kind, dir) => `st_${kind.replace(/-/g, "_")}_${dir > 0 ? "up" : "dn"}`;
+export function structLabel(key) {
+  const m = /^st_(.+)_(up|dn)$/.exec(key || "");
+  return m ? `STRUCTURE · ${ST.word(m[1].replace(/_/g, "-"), m[2] === "up" ? 1 : -1)}` : null;
+}
 
 // Which way a level event points. Breaks, bounces and failed breaks have a direction; a test leans the way its
 // odds lean (57% or more: the break; 43% or less: the hold), and "about even" makes no call (graded for the record,
@@ -35,6 +43,12 @@ export function levelDir(kind, chance) {
 // A logged signal (signals.js) as the server takes it, or null when it can't be graded (no price or ATR).
 export function scoreSignal(e, { price, atr, changePct = null, rvol = null, level = null, mood = null, setup = null } = {}) {
   if (!(price > 0) || !(atr > 0) || atr >= price) return null;
+  if (e.key === "struct") {                     // a structure behaviour: its own direction, the place it happened at
+    if (!e.to) return null;
+    const context = { chg: changePct == null ? null : +changePct.toFixed(2), rvol: rvol == null ? null : +rvol.toFixed(2), place: e.place, vol: e.vol };
+    if (mood) context.mood = mood;
+    return { t: e.t, sym: e.sym, tf: e.tf, key: structKey(e.kind, e.to), word: e.word, dir: Math.sign(e.to), entry: +price.toFixed(4), atr: +atr.toFixed(4), context };
+  }
   const isLevel = e.key === "level" || e.key === "good";
   const dir = e.key === "good" ? Math.sign(e.to || 0) : isLevel ? levelDir(e.kind, e.chance) : Math.sign(e.to || 0);
   if (!isLevel && !dir) return null;            // a square turning neutral says nothing to grade

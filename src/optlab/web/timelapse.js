@@ -1,5 +1,6 @@
 // The timelapse: every square of the signal board replayed bar by bar, so you can see when each indicator changed
 // colour on each timeframe and how long each colour lasted. Pure functions; tested with node --test.
+// (Structure behaviours are not colours: timelapseui.js marks them from structure.js scan().)
 //
 // Every indicator only looks back, so its reading at a past bar is exactly what the board would have shown when that
 // bar closed. The colours use the board's rule (B.stateOf, with its dead band), and VOL is that bar's volume against

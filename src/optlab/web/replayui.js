@@ -7,6 +7,7 @@
 import * as TL from "./timelapse.js";
 import * as B from "./board.js";
 import * as F from "./flipstats.js";
+import * as ST from "./structure.js";
 
 const KEY = "optlab-sim-replay-v1";
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -234,7 +235,7 @@ export function createReplay({ cfg, save, render, feeds, data, api }) {
   // the board as it stood at the cursor: each timeframe as of its last closed candle
   function boardAt(fs, at) {
     const t = el("table", "fs-table rp-board"), hr = el("tr");
-    hr.append(el("th", "", `BOARD AT ${closeOf(at, fs[0].tf)}`), ...TL.KEYS.map(([, lab]) => el("th", "", lab)));
+    hr.append(el("th", "", `BOARD AT ${closeOf(at, fs[0].tf)}`), ...TL.KEYS.map(([, lab]) => el("th", "", lab)), el("th", "", "STRUCTURE"));
     t.append(hr);
     for (const f of asOf(fs, at)) {
       const tr = el("tr"), d = data.get(`${cfg.sym}|${f.tf}`);
@@ -251,6 +252,15 @@ export function createReplay({ cfg, save, render, feeds, data, api }) {
         td.title = s == null ? `${lab}: no colour yet (warming up or no reading)` : `${lab}: ${sq[k]?.text || ""}`;
         tr.append(td);
       }
+      // structure as of that candle: where price was, and its latest behaviour (from the causal scan)
+      const stTd = el("td", "rp-st");
+      if (f.j >= 40 && d?.cb) {
+        const w = ST.whereAt(f.bars, f.tf, d.cb, f.j), ev = (d.stEvents || []).filter((e) => e.i <= f.j && e.i > f.j - 12).at(-1);
+        stTd.append(el("b", "", w?.at ? `${w.inside ? "IN" : "AT"} ${ST.placeText(w.at)}` : w?.value || "between places"));
+        if (ev) stTd.append(el("small", "", ` · ${ev.word} ${ev.dir > 0 ? "▲" : "▼"} ${f.j - ev.i === 0 ? "now" : `${f.j - ev.i} ago`}`));
+        stTd.title = `${ST.whereLine(w)}${ev ? `\n${ST.eventLine(ev, f.j - ev.i)}` : ""}`;
+      } else stTd.textContent = "—";
+      tr.append(stTd);
       t.append(tr);
     }
     return t;

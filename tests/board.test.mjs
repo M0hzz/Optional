@@ -66,7 +66,7 @@ test("the board's dead band", () => {
   assert.equal(B.stateOf(0.25), 1);
   assert.equal(B.stateOf(0.15, 1), 1);
   assert.equal(B.stateOf(0.15, 0), 0);
-  assert.deepEqual(B.BOARD.map(([k]) => k), ["vwap", "svwap", "zone", "bias", "ema9", "vol", "rvol", "frvp"]);
+  assert.deepEqual(B.BOARD.map(([k]) => k), ["vwap", "svwap", "ema9", "vol", "rvol"], "only squares that measure a direction; zones and the profile are structure");
 });
 
 test("the session VWAP starts again at each open and grows bands from the session's spread", () => {

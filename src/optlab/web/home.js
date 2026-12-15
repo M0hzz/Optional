@@ -2,7 +2,7 @@
 //
 //   POSITIONS   every tab that holds a contract: live P&L, the simulated P&L from whatever its levers and scenario
 //               are set to, the underlying's trend and where its price sits between support and resistance.
-//   MONITOR     symbols watched whether or not you hold anything on them: trend health, RVOL or zone, nearest levels.
+//   MONITOR     symbols watched whether or not you hold anything on them: trend health, RVOL, structure, nearest levels.
 //   CHAINS      an anchor symbol and the symbols linked to it, compared day by day (see rel.js).
 //   DOCK        the same watched symbols as a strip pinned to the bottom of every tab; symbols linked to the
 //               tab's own ticker come first, with how they relate to it.
@@ -11,6 +11,7 @@
 import * as B from "./board.js";
 import * as LV from "./levels.js";
 import * as R from "./rel.js";
+import * as ST from "./structure.js";
 
 const KEY = "optlab-sim-watch-v1";
 const MAX_SYMBOLS = 24;
@@ -43,6 +44,17 @@ export function createHome(app) {
     d.price = price;
     d.read = B.readBoard(B.withPrice(d.bars, price));
     d.lv = LV.findLevels(d.bars, LV.rangeBars(cfg.tf, cfg.range), price, 4, LV.TF_TOL[cfg.tf]);
+    d.st = ST.read(ST.closedOnly(d.bars, cfg.tf, app.clock?.()), cfg.tf);
+  }
+  // Structure in one line: where price is among the places, and its latest behaviour there (no colour).
+  function structLine(d) {
+    const r = d.st, box = el("div", "mon-st");
+    if (!r?.where) return box;
+    const w = r.where;
+    box.append(el("b", "", w.at ? `${w.inside ? "IN" : "AT"} ${ST.placeText(w.at)}` : w.value || "between places"));
+    if (r.last && r.ago <= 6) box.append(el("span", "", ` · ${r.last.word} ${r.last.dir > 0 ? "▲" : "▼"} ${r.ago === 0 ? "now" : `${r.ago} ago`}`));
+    box.title = `${ST.whereLine(w)}${r.last ? `\n${ST.eventLine(r.last, r.ago)}` : ""}`;
+    return box;
   }
 
   async function refresh() {
@@ -88,7 +100,7 @@ export function createHome(app) {
 
   function lights(read) {
     const box = el("span", "lights");
-    for (const [key, label, name] of [["vwap", "V", "VWAP"], ["svwap", "SV", "Session VWAP"], ["ema9", "E9", "EMA 9"], ["frvp", "VP", "Volume profile"], ["bias", "B", "S&D bias"]]) {
+    for (const [key, label, name] of [["vwap", "V", "VWAP"], ["svwap", "SV", "Session VWAP"], ["ema9", "E9", "EMA 9"]]) {
       const v = read?.[key], dot = el("i", `light ${v ? "l-" + v.tone : "off"}`, label);
       dot.title = v ? `${name}: ${v.value}, ${v.text}` : key === "svwap" && (cfg.tf === "1d" || cfg.tf === "1w") ? `${name}: intraday only` : "not enough history";
       box.append(dot);
@@ -182,15 +194,12 @@ export function createHome(app) {
     tr.append(trendChip(d.read), lights(d.read));
     card.append(tr);
     const stats = el("div", "mon-stats");
-    // RVOL on intraday timeframes, the S&D zone on daily and weekly ones; then where price sits in the volume profile
-    const r1 = d.read?.rvol, z = d.read?.zone, vp = d.read?.frvp;
-    const s1 = r1 ? el("span", `rd ${r1.tone}`, `RVOL ${r1.value}`) : el("span", `rd ${z?.tone || ""}`, z ? `ZONE ${z.value}` : "ZONE —");
-    s1.title = (r1 || z)?.text || "";
-    const s2 = app.volChip(sym);
-    const s3 = el("span", `rd ${vp?.tone || ""}`, vp ? `FRVP ${vp.value}` : "");
-    if (vp) s3.title = vp.text;
-    stats.append(s1, s2, s3);
-    card.append(stats);
+    // RVOL on intraday timeframes and the volume chip; structure (where price is, what it did there) on its own line
+    const r1 = d.read?.rvol;
+    const s1 = r1 ? el("span", `rd ${r1.tone}`, `RVOL ${r1.value}`) : el("span", "rd", "");
+    s1.title = r1?.text || "";
+    stats.append(s1, app.volChip(sym));
+    card.append(stats, structLine(d));
     if (d.price != null) card.append(rangeBar(d.price, d.lv));
     return card;
   }

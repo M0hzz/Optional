@@ -33,7 +33,12 @@
 //             leaning towards the side of the POC it's on; marked POC when the close is in the POC's row
 import { ema, sma } from "./ind.js";
 
-export const BOARD = [["vwap", "VWAP"], ["svwap", "S-VWAP"], ["zone", "S&D ZONE"], ["bias", "BIAS"], ["ema9", "EMA 9"], ["vol", "VOL"], ["rvol", "RVOL"], ["frvp", "FRVP"]];
+// The colour squares: only the ones that measure a direction (price against its averages, volume against normal).
+// Supply and demand zones, their bias and the volume profile are places, not directions: they're read as STRUCTURE
+// (structure.js), where price is among them and what it did there. Their scores are still worked out below (the
+// trend verdict and the level odds use them) but they're no longer shown as colours.
+export const BOARD = [["vwap", "VWAP"], ["svwap", "S-VWAP"], ["ema9", "EMA 9"], ["vol", "VOL"], ["rvol", "RVOL"]];
+export const RETIRED = { zone: "S&D ZONE", bias: "BIAS", frvp: "FRVP" };          // old squares, for saved history
 export const FRVP = { lookback: 100, rows: 30, valueArea: 70, min: 20 };
 export const RVOL = { lookback: 20, high: 1.5, low: 0.8 };
 export const SETTINGS = { vwapLength: 20, zoneWidth: 0.5, maxZones: 5 };
@@ -288,7 +293,7 @@ export function readBoard(bars) {
   const votes = TREND_VOTES.filter((k) => out[k]);
   const ups = votes.filter((k) => out[k].tone === "up").length, downs = votes.filter((k) => out[k].tone === "down").length;
   const v = ups >= 3 && ups > downs ? "up" : downs >= 3 && downs > ups ? "down" : "flat";
-  out.verdict = { tone: v, value: v === "up" ? "UPTREND" : v === "down" ? "DOWNTREND" : "MIXED", text: `${ups} up, ${downs} down of ${votes.length} (${votes.map((k) => BOARD.find(([x]) => x === k)[1]).join(", ")})` };
+  out.verdict = { tone: v, value: v === "up" ? "UPTREND" : v === "down" ? "DOWNTREND" : "MIXED", text: `${ups} up, ${downs} down of ${votes.length} (${votes.map((k) => BOARD.find(([x]) => x === k)?.[1] ?? RETIRED[k]).join(", ")})` };
   out.short = out.ema9 ? { ...out.ema9 } : null;
   return out;
 }

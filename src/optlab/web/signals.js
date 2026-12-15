@@ -1,10 +1,11 @@
 // The signal board and its alert log.
 //
-//   BOARD   one block per ticker, one line per timeframe, one square per indicator (board.js: VWAP, S&D zones, bias,
-//           EMA 9, volume):
-//           green = bullish, red = bearish, more opaque = stronger; white = neutral.
-//   LOG     every time a square changes colour: when, which ticker, timeframe and indicator, what it was and is now,
-//           and that line's squares at that moment. Saved in the browser (the last 300).
+//   BOARD   one block per ticker, one line per timeframe, one square per indicator (board.js: VWAP, S-VWAP,
+//           EMA 9, VOL, RVOL): green = bullish, red = bearish, more opaque = stronger; white = neutral.
+//           Then a STRUCTURE column (structure.js), which has no colour: where price is against its levels, zones
+//           and value area, and the latest behaviour there (failed break, broke and held, rejected, ...).
+//   LOG     every time a square changes colour or a new structure behaviour appears: when, which ticker, timeframe
+//           and indicator, what it was and is now, and that line's squares at that moment. Saved in the browser (the last 300).
 //   ALERTS  a toast on whatever page is open, an unread count on the SIGNALS tab, and optionally a browser
 //           notification.
 //
@@ -14,6 +15,7 @@
 // so changes that happened while it was closed are logged when it opens again, marked as found on return.
 import * as B from "./board.js";
 import * as V from "./vol.js";
+import * as ST from "./structure.js";
 import { TONE } from "./levelread.js";
 import { levelCard } from "./levelui.js";
 import { atr } from "./levels.js";
@@ -31,8 +33,8 @@ const LOG_TFS = ["1m", "5m", "15m", "30m", "1h", "1d", "1w"];
 const INTRADAY = new Set(["1m", "5m", "15m", "30m", "1h"]);
 const WORD = { 1: "GREEN", "-1": "RED", 0: "NEUTRAL" };
 // a square's name (entries logged under squares no longer on the board keep their old key)
-const OLD = { trend: "TREND", short: "EMA 9/21", medium: "SMA 50", long: "SMA 200" };
-const labelOf = (k) => k === "level" ? "LEVELS" : k === "good" ? "GOOD SETUPS" : B.BOARD.find(([x]) => x === k)?.[1] ?? `${OLD[k] || String(k).toUpperCase()} (old)`;
+const OLD = { trend: "TREND", short: "EMA 9/21", medium: "SMA 50", long: "SMA 200", ...B.RETIRED };
+const labelOf = (k) => k === "level" ? "LEVELS" : k === "good" ? "GOOD SETUPS" : k === "struct" ? "STRUCTURE" : B.BOARD.find(([x]) => x === k)?.[1] ?? `${OLD[k] || String(k).toUpperCase()} (old)`;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } };
@@ -43,7 +45,7 @@ const COLOUR = { 1: "g", "-1": "r", 0: "w" };
 export function filterLog(log, f, now = Date.now()) {
   const since = f.when === "today" ? new Date(now).setHours(0, 0, 0, 0) : now - (PERIODS[f.when]?.[1] ?? Infinity);
   return log.filter((e) => (!f.syms.length || f.syms.includes(e.sym)) && (!f.tfs.length || f.tfs.includes(e.tf))
-    && (!f.keys.length || f.keys.includes(e.key)) && (e.key === "level" || e.key === "good" || f.turned.includes(COLOUR[e.to])) && e.t >= since);
+    && (!f.keys.length || f.keys.includes(e.key)) && (e.key === "level" || e.key === "good" || e.key === "struct" || f.turned.includes(COLOUR[e.to])) && e.t >= since);
 }
 
 export function createSignals(app) {
@@ -127,6 +129,18 @@ export function createSignals(app) {
         d.sc.vol = { s: dir * Math.max(0, Math.min(1, (pc.rvol - 1) / 1.5)),
                      text: `${pc.rvol.toFixed(1)}× normal volume for this time of day (${w}), price ${q.change_pct >= 0 ? "up" : "down"} ${Math.abs(q.change_pct).toFixed(2)}% today` };
       }
+      // structure (structure.js): where price is among the places that matter, and what it just did at one
+      d.st = ST.read(ST.closedOnly(d.bars, tf, app.clock()), tf);
+      {
+        const e = d.st?.last, id = `${sym}|${tf}|struct`, prev = states[id], now = e ? `${e.kind}|${e.dir}|${e.d}` : "none";
+        if (prev !== undefined && prev !== now && e && d.st.ago <= 1) {
+          fresh.push({ t: Date.now(), sym, tf, key: "struct", kind: e.kind, word: e.word, place: ST.placeText(e.place), vol: e.vol == null ? null : +e.vol.toFixed(2),
+                       from: 0, to: e.dir, s: e.dir * 0.7, text: `${ST.eventLine(e)} · now ${ST.whereLine(d.st.where)}`, late: !firstLook.has(id), row: {} });
+          changed.add(id);
+        }
+        states[id] = now;
+        firstLook.add(id);
+      }
       for (const [k] of B.BOARD) {
         const v = d.sc[k];
         if (!v) continue;
@@ -173,7 +187,7 @@ export function createSignals(app) {
     if (!fresh.length) return;
     keepScore(fresh);
     log = [...fresh.reverse(), ...log].slice(0, MAX_LOG);
-    const shown = fresh.filter((e) => (cfg.alerts === "good" ? e.key === "good" : cfg.neutral || e.to !== 0 || e.key === "level" || e.key === "good"));
+    const shown = fresh.filter((e) => (cfg.alerts === "good" ? e.key === "good" : cfg.neutral || e.to !== 0 || e.key === "level" || e.key === "good" || e.key === "struct"));
     if (!app.onSignals()) unread += shown.length;
     saveLog();
     toast(shown);
@@ -187,7 +201,7 @@ export function createSignals(app) {
     for (const e of fresh) {
       if (e.late) continue;
       const q = quotes.get(e.sym);
-      const isLv = e.key === "level" || e.key === "good";
+      const isLv = e.key === "level" || e.key === "good";      // (structure behaviours use their own timeframe's candles)
       const bars = isLv ? app.levels?.barsOf(e.sym, e.tf) : data.get(`${e.sym}|${e.tf}`)?.bars;
       const r = isLv ? null : levelOf(e.sym), su = e.key === "level" ? setupOf(e.sym) : null;
       const s = scoreSignal(e, { price: q?.price ?? bars?.at(-1)?.c, atr: bars?.length ? atr(bars) : 0,
@@ -204,7 +218,8 @@ export function createSignals(app) {
   // what a level entry says in one line: "TESTING SUPPORT 512.40 · 62% break"
   const levelLine = (e) => `${e.word} ${e.level.toFixed(2)}${e.shared?.length ? ` ★ shared ${e.shared.join("·")}` : ""}${e.chance != null && e.kind.endsWith("test") ? ` · ${e.chance}% chance it breaks` : ""}${e.kind.endsWith("broke") ? (e.confirmed ? " · confirmed 1h" : " · 30m only") : ""}`;
   const goodLine = (e) => `GOOD SETUP: ${e.word} ${e.to > 0 ? "▲" : "▼"} at ${e.level.toFixed(2)}`;
-  const lineOf = (e) => (e.key === "level" ? levelLine(e) : e.key === "good" ? goodLine(e) : `${labelOf(e.key)} turned ${WORD[e.to]}`);
+  const structLine = (e) => `${e.word} ${e.place} ${e.to > 0 ? "▲" : "▼"}${e.vol != null ? ` · ${e.vol.toFixed(1)}× vol` : ""}`;
+  const lineOf = (e) => (e.key === "level" ? levelLine(e) : e.key === "good" ? goodLine(e) : e.key === "struct" ? structLine(e) : `${labelOf(e.key)} turned ${WORD[e.to]}`);
   const tag = (e) => { const s = el("span", `sq lv ${e.to > 0 ? "g" : e.to < 0 ? "r" : "w"}`); s.style.setProperty("--a", "0.9"); s.append(el("i", "", e.to > 0 ? "▲" : e.to < 0 ? "▼" : "◆")); return s; };
 
   // ------------------------------------------------------------ squares
@@ -223,12 +238,30 @@ export function createSignals(app) {
     sq.title = `${labelOf(key)}: ${v.text} (score ${v.s >= 0 ? "+" : ""}${v.s.toFixed(2)})`;
     return sq;
   }
+  // A structure reading: no colour, a place and what price did there. "AT demand zone 255.10–256.30" over
+  // "REJECTED ▲ 2 ago · 1.8× vol".
+  function structChip(r, changedNow) {
+    const box = el("span", "stc");
+    if (!r?.where) { box.append(el("small", "", "…")); return box; }
+    const w = r.where, recent = r.last && r.ago <= 6;
+    const place = w.at ? `${w.inside ? "IN" : "AT"} ${ST.placeText(w.at).toUpperCase()}` : (w.value || "between places").toUpperCase();
+    box.append(el("b", "", place));
+    if (recent) {
+      const ev = el("span", "stc-ev", `${r.last.word} ${r.last.dir > 0 ? "▲" : "▼"} · ${r.ago === 0 ? "now" : `${r.ago} ago`}`);
+      if (r.last.vol >= 1.5) ev.append(el("em", "", ` · ${r.last.vol.toFixed(1)}× vol`));
+      box.append(ev);
+    } else box.append(el("small", "", w.above || w.below ? `next: ${[w.above && `▲ ${w.above.price.toFixed(2)}`, w.below && `▼ ${w.below.price.toFixed(2)}`].filter(Boolean).join("  ")}` : "nothing close"));
+    if (changedNow) box.classList.add("pulse");
+    box.title = `${ST.whereLine(w)}${r.last ? `\nLatest: ${ST.eventLine(r.last, r.ago)}` : "\nNo behaviour at a place in the last 12 candles"}`;
+    return box;
+  }
   const squareOf = (s, key) => (s == null ? square(null, key) : square({ s, text: "at the time" }, key));
 
   function header(extra = 2) {
     const tr = el("tr", "sb-head");
     for (let i = 0; i < extra; i++) tr.append(el("th"));
     for (const [, label] of B.BOARD) tr.append(el("th", "", label));
+    tr.append(el("th", "sb-st-h", "STRUCTURE"));
     return tr;
   }
 
@@ -262,11 +295,14 @@ export function createSignals(app) {
           if (d?.err && !d.sc) td.title = d.err;
           tr.append(td);
         }
+        const st = el("td", "sb-st");
+        st.append(structChip(d?.st, justChanged.has(`${sym}|${tf}|struct`)));
+        tr.append(st);
         table.append(tr);
       });
       if (app.levels) {
         const tr = el("tr", "sb-lr"), td = el("td", "lr-cell");
-        td.colSpan = B.BOARD.length + 2;
+        td.colSpan = B.BOARD.length + 3;
         td.append(levelCard(levelOf(sym), { compact: true, error: app.levels.error(sym), setup: app.setups ? setupOf(sym) : undefined, mood: app.setups?.mood() }));
         tr.append(td);
         table.append(tr);
@@ -316,7 +352,7 @@ export function createSignals(app) {
         (v) => (v === "*" ? all("syms")() : (filter.syms = toggleIn(filter.syms, v)))),
       group("LINE", [["*", "ALL"], ...tfs.map((t) => [t, ROW_LABEL[t]])], (v) => (v === "*" ? !filter.tfs.length : filter.tfs.includes(v)),
         (v) => (v === "*" ? all("tfs")() : (filter.tfs = toggleIn(filter.tfs, v)))),
-      group("INDICATOR", [["*", "ALL"], ["good", "GOOD SETUPS"], ["level", "LEVELS"], ...B.BOARD], (v) => (v === "*" ? !filter.keys.length : filter.keys.includes(v)),
+      group("INDICATOR", [["*", "ALL"], ["good", "GOOD SETUPS"], ["level", "LEVELS"], ["struct", "STRUCTURE"], ...B.BOARD], (v) => (v === "*" ? !filter.keys.length : filter.keys.includes(v)),
         (v) => (v === "*" ? all("keys")() : (filter.keys = toggleIn(filter.keys, v)))),
       group("TURNED", [["g", "GREEN"], ["r", "RED"], ["w", "NEUTRAL", "Also log turns to neutral as alerts (toasts and the count on the tab)"]],
         (v) => filter.turned.includes(v), (v) => {
@@ -351,9 +387,9 @@ export function createSignals(app) {
       sym.addEventListener("click", () => app.openSymbol(e.sym));
       const td1 = el("td"); td1.append(sym);
       const what = el("td", "lg-what");
-      if (e.key === "level" || e.key === "good") {
+      if (e.key === "level" || e.key === "good" || e.key === "struct") {
         what.append(tag(e), el("b", "", lineOf(e)), el("small", "", e.text));
-        what.colSpan = B.BOARD.length + 1;
+        what.colSpan = B.BOARD.length + 2;
         tr.append(td0, td1, el("td", "sb-tf", ROW_LABEL[e.tf]), what);
         table.append(tr);
         continue;
@@ -362,6 +398,7 @@ export function createSignals(app) {
         el("b", "", `${labelOf(e.key)} turned ${WORD[e.to]}`), el("small", "", e.text));
       tr.append(td0, td1, el("td", "sb-tf", ROW_LABEL[e.tf]), what);
       for (const [k] of B.BOARD) { const td = el("td"); td.append(squareOf(e.row[k], k)); if (k === e.key) td.classList.add("lg-hit"); tr.append(td); }
+      tr.append(el("td"));
       table.append(tr);
     }
     $("sb-log").replaceChildren(table);

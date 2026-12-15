@@ -14,6 +14,7 @@ import { createScores } from "./scores.js";
 import { createSetups } from "./setup.js";
 import { optCard } from "./optvol.js";
 import * as DC from "./decide.js";
+import * as ST from "./structure.js";
 import { sessionVWAP, todRVOL, volumeProfile, computeBoard, readBoard, withPrice, extendBars, boardEvents } from "./board.js";
 import * as SC from "./scan.js";
 import * as V from "./vol.js";
@@ -1111,7 +1112,28 @@ function closesAtLever() {
 }
 
 // The TREND cards: the signal board's indicators at the last bar (board.js readBoard), real or simulated.
-function renderSignals(id, bars, when, relVol) {
+// STRUCTURE (structure.js): where price is among the levels, zones and value area, and what it last did at one.
+// A place and a behaviour, not a colour.
+function structCard(bars, tf) {
+  const card = document.createElement("div");
+  card.className = "sig struct";
+  const r = ST.read(bars, tf);
+  const k = document.createElement("span"), v = document.createElement("span"), ev = document.createElement("span"), nx = document.createElement("span");
+  k.className = "k"; v.className = "v"; ev.className = "st-ev"; nx.className = "k2";
+  k.textContent = "STRUCTURE";
+  if (!r?.where) { v.textContent = "—"; nx.textContent = "not enough candles yet"; card.append(k, v, nx); return card; }
+  const w = r.where;
+  v.textContent = w.at ? `${w.inside ? "IN" : "AT"} ${ST.placeText(w.at).toUpperCase()}` : (w.value || "between places").toUpperCase();
+  ev.textContent = r.last ? `${r.last.word} ${r.last.dir > 0 ? "▲" : "▼"} ${ST.placeText(r.last.place)}${r.last.vol != null ? ` · ${r.last.vol.toFixed(1)}× vol` : ""} · ${r.ago === 0 ? "last candle" : `${r.ago} candles ago`}`
+    : "no behaviour at a place in the last 12 candles";
+  if (!r.last) ev.classList.add("none");
+  nx.textContent = [w.above && `above: ${ST.placeText(w.above)} (+${w.above.atrs.toFixed(1)} ATR)`, w.below && `below: ${ST.placeText(w.below)} (−${w.below.atrs.toFixed(1)} ATR)`, w.at && w.value].filter(Boolean).join(" · ") || "nothing close";
+  card.title = `${ST.whereLine(w)}\n${r.events.length ? r.events.slice(-4).reverse().map((e) => ST.eventLine(e, bars.length - 1 - e.i)).join("\n") : ""}`;
+  card.append(k, v, ev, nx);
+  return card;
+}
+
+function renderSignals(id, bars, when, relVol, tf = st.tf) {
   const box = $(id);
   const r = readBoard(bars);
   if (!r) { box.replaceChildren(); return; }
@@ -1120,9 +1142,6 @@ function renderSignals(id, bars, when, relVol) {
     ["vwap", "VWAP", r.vwap],
     ["svwap", "S-VWAP", r.svwap],
     ["ema9", "EMA 9", r.ema9],
-    ["frvp", "FRVP", r.frvp],
-    ["zone", "S&D ZONE", r.zone],
-    ["bias", "BIAS", r.bias],
     ["rvol", "RVOL", r.rvol],
   ];
   if (relVol != null) cards.push(["vol", "VOLUME", { tone: relVol >= 1.5 ? "hot" : relVol <= 0.6 ? "cold" : "flat", value: `${relVol.toFixed(1)}×`, text: relVol >= 1.5 ? "heavy: moves carry further" : relVol <= 0.6 ? "light: moves fade" : "normal" }]);
@@ -1134,7 +1153,7 @@ function renderSignals(id, bars, when, relVol) {
     el.children[1].textContent = v.value;
     el.children[2].textContent = v.text;
     return el;
-  }));
+  }), structCard(bars, tf));
   const head = $(id === "sig-pick" ? "sig-pick-when" : "sig-sim-when");
   if (head) head.textContent = when;
 }

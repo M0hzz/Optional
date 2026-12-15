@@ -3,6 +3,7 @@
 // log of every change: when, which way, and how long the colour before it had lasted.
 import * as TL from "./timelapse.js";
 import * as F from "./flipstats.js";
+import * as ST from "./structure.js";
 import * as FS from "./flipstatsui.js";
 import { createReplay } from "./replayui.js";
 
@@ -75,6 +76,18 @@ export function createTimelapse(app) {
   let busy = false;
 
   const symbols = () => app.symbols();
+  // Structure behaviours as series for AFTER A CHANGE: the behaviour's direction on the candle it completed, 0 on the
+  // rest (from STRUCT_FROM on, once levels and zones have enough candles behind them).
+  const STRUCT_FROM = 100;
+  function structSets(bars, events) {
+    const out = {};
+    for (const e of events) {
+      const k = `st:${e.kind}|${e.dir}`;
+      out[k] ||= bars.map((_, i) => (i < STRUCT_FROM ? null : 0));
+      out[k][e.i] = e.dir;
+    }
+    return out;
+  }
   let fsNote = "", fsMemo = { key: null, res: null, running: false };
   // A ticker's chosen timeframes with their colours on every candle (after warm-up), finest first.
   const feeds = (sym) => TFS.filter((tf) => cfg.tfs.includes(tf)).map((tf) => {
@@ -82,7 +95,9 @@ export function createTimelapse(app) {
     if (!d?.bars?.length || d.bars.length < 30) return null;
     d.tlAll ||= TL.timeline(d.bars, tf, d.bars.length);
     d.series ||= F.series(d.bars, tf, d.tlAll);
-    return { tf, bars: d.bars, series: d.series, at: d.at };
+    d.stEvents ||= ST.scan(d.bars, tf, { from: STRUCT_FROM });
+    d.stSets ||= structSets(d.bars, d.stEvents);
+    return { tf, bars: d.bars, series: d.series, events: d.stSets, at: d.at };
   }).filter(Boolean);
   // The pooled numbers take a while over many tickers: worked out a ticker at a time, without freezing the page, and
   // kept until the data, the timeframes or the period change.
@@ -305,6 +320,49 @@ export function createTimelapse(app) {
     return box;
   }
 
+  // ------------------------------------------------------------------ structure: behaviours at places, not colours
+  // One lane per timeframe: a mark at each behaviour (▲ points up, ▼ down), hover for what and where; the list below.
+  function structureBlock(cuts, days) {
+    const box = el("section", "tl-block"), head = el("div", "tl-head"), grid = el("div", "tl-grid");
+    const all = [];
+    for (const c of cuts) {
+      if (c.missing || !c.d) continue;
+      const fs = feeds(cfg.sym).find((f) => f.tf === c.tf);
+      const evs = c.d.stEvents || [];
+      const span = c.d.tl.end - c.d.tl.start + 1;
+      const xOf = (i) => (days ? TL.placeBar(c.d.bars[i].d, c.tf, days)?.[0] ?? null : i >= c.d.tl.start ? (i - c.d.tl.start) / span : null);
+      const lane = el("div", "tl-strip st-lane");
+      let shown = 0, last = null;
+      for (const e of evs) {
+        const x = xOf(e.i);
+        if (x == null) continue;
+        shown++; last = e;
+        const m = el("i", `st-mk ${e.dir > 0 ? "up" : "dn"}${e.vol >= 1.5 ? " heavy" : ""}`, e.dir > 0 ? "▲" : "▼");
+        m.style.left = `${100 * x}%`;
+        m.title = `${closeLabel(e.d, c.tf)} · ${TF_NAME[c.tf]}: ${ST.eventLine(e)}`;
+        lane.append(m);
+        all.push({ ...e, tf: c.tf });
+      }
+      if (!fs) continue;
+      grid.append(el("span", "tl-key", TF_NAME[c.tf]), lane,
+        el("span", "tl-now st-now", last ? `${last.word} ${last.dir > 0 ? "▲" : "▼"}` : shown ? "" : "none here"));
+    }
+    head.append(el("b", "", "STRUCTURE"), el("span", "", `behaviours at levels, zones, the value area, the opening range and yesterday's range · ${all.length} here · ▲ points up, ▼ down; bigger: 1.5× volume or more`));
+    box.append(head, grid);
+    const det = el("details", "tl-changes"), ul = el("ol", "tl-log");
+    det.append(el("summary", "", `EVERY BEHAVIOUR (${all.length}) · newest first`));
+    all.sort((a, b) => closeMinutes(b.d, b.tf) - closeMinutes(a.d, a.tf));
+    for (const e of all.slice(0, 150)) {
+      const li = el("li", "tl-ch st");
+      li.append(el("span", "tl-when", closeLabel(e.d, e.tf)), el("b", "", TF_NAME[e.tf]), el("span", "tl-move", `${e.word} ${e.dir > 0 ? "▲" : "▼"}`),
+        el("span", "tl-after", ST.placeText(e.place)), el("small", "", e.vol != null ? `${e.vol.toFixed(1)}× volume` : ""));
+      ul.append(li);
+    }
+    det.append(ul);
+    box.append(det);
+    return box;
+  }
+
   // When a bar's reading was final, in minutes: for sorting changes from different timeframes together.
   const closeMinutes = (d, tf) => {
     const day = Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 60000;
@@ -366,7 +424,7 @@ export function createTimelapse(app) {
     const days = linkedDays();
     if (days && !days.length) { $("tl-blocks").replaceChildren(el("p", "hint", "No trading days in this period.")); return; }
     const cuts = cutsFor(days);
-    const blocks = TL.KEYS.map(([k, label]) => indicatorBlock(k, label, cuts, days));
+    const blocks = [structureBlock(cuts, days), ...TL.KEYS.map(([k, label]) => indicatorBlock(k, label, cuts, days))];
     const over = cfg.fs.span === "period" && days ? days : null;
     const res = flipStats(over);
     const period = over ? `${shortDay(over[0])} → ${shortDay(over.at(-1))}` : "all the history on hand";

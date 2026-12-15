@@ -7,9 +7,10 @@ Pick a call or put straight from the live option chain, then pull levers and pla
 3. **Pull the levers:** stock price, days from now, volatility and volume. The P&L updates as you drag.
 4. **Read the chart:** candles with volume and the time-of-day RVOL underneath (the RVOL button turns that pane off and on). Scroll or pinch to zoom, drag to pan, hover for a day's values. Pick a RANGE (1M to 5Y): it sets how far back the chart shows and how far back support and resistance are found. Toggle VWAP + S&D ZONES (the 20-bar VWAP in teal, supply zones in red and demand zones in green: solid while they stand,
    dashed once broken), S-VWAP, FRVP, EMA 9/21 and SMA 50/200 lines.
-   The TREND cards beside it read the signal board's indicators on the tab's timeframe (VWAP, S-VWAP, EMA 9, FRVP,
-   S&D ZONE, BIAS, RVOL): 3 or more of VWAP, S-VWAP, EMA 9, FRVP and BIAS green, and more green than red, is an
-   UPTREND; the same in red a DOWNTREND; otherwise MIXED. The same cards read the simulated bars as a scenario plays,
+   The cards beside it read the signal board on the tab's timeframe: VWAP, EMA 9, VOLUME and STRUCTURE (where price
+   is against its levels, zones and value area, and the latest behaviour there; see Structure below). The TREND card
+   still votes VWAP, S-VWAP, EMA 9, the value area and the zone balance: 3 or more up, and more up than down, is an
+   UPTREND; the same down a DOWNTREND; otherwise MIXED. The same cards read the simulated bars as a scenario plays,
    and the events under the chart are those indicators firing (VWAP, EMA 9 and S-VWAP crosses, ±2σ stretches, breaks out
    of the value area, new zones).
    **Support and resistance follow the timeframe:** a 15-minute chart has its own levels, different from the 30-minute
@@ -114,23 +115,34 @@ Why these rules, from recent research on retail option traders:
 The chance figures assume a random walk at the option's own implied volatility, so they are a fair-odds yardstick,
 not a prediction.
 
-**Signals:** the SIGNALS tab is a board with one block per ticker (from your open tabs, and optionally the home page's monitor and chains), one line per timeframe (1 min to week), and one square per indicator: VWAP (close above or below the 20-bar moving VWAP),
-S&D ZONE (inside an unbroken demand or supply zone, from the "VWAP Supply & Demand Zones PRO" rules: a zone forms on a
-close across VWAP with volume over 1.2x its 20-bar average and a body over half the 14-bar ATR; supply from the high
-+ 0.5% down to VWAP, demand from VWAP down to the low - 0.5%; 5 of each kept; a close beyond breaks it), BIAS (more
-unbroken demand zones than supply: BULL, or fewer: BEAR), EMA 9 (close above or below it), S-VWAP (intraday: close above or below the regular-session VWAP, which starts
+**Signals:** the SIGNALS tab is a board with one block per ticker (from your open tabs, and optionally the home page's monitor and chains), one line per timeframe (1 min to week), and one square per indicator: VWAP (close above or below the 20-bar moving VWAP), EMA 9 (close above or below it), S-VWAP (intraday: close above or below the regular-session VWAP, which starts
 again at each 09:30 open, full colour at its 1-standard-deviation band, marked ±1σ / ±2σ beyond the bands) and VOL.
 Tab charts on intraday timeframes draw the session VWAP with its 1σ and 2σ bands (the S-VWAP toggle).
 RVOL (intraday) is the time-of-day cumulative RVOL: the session's volume since 09:30 against the average of the previous
 20 sessions' at the same bar; green at 1.5x and over (marked 2x from 2), red under 0.8x, white between. Its histogram
 fills the lower pane of tab charts (the RVOL button), coloured like the script with lines at 0.8, 1, 1.5
 and 2. 1-minute bars reach back 5 days, so there it averages the sessions it has.
-FRVP is the fixed-range volume profile of the last 100 bars (30 price rows, 70% value area), on every timeframe: the
-square is green when the close is above the value area, red below it, white inside (marked POC at the busiest price),
-and tab charts draw the profile at the right edge with its POC and value-area lines (the FRVP toggle). Green is bullish, red bearish, white neutral; the deeper the colour, the stronger the reading. Every time a square changes colour it goes into the alert log with that line's squares at that moment, pops up as a toast on whatever page is open, adds to the count on the tab, and can show a browser notification. Filter the log by ticker, line, indicator, colour (green, red, neutral) and period (last hour, today, 7 days); the filter is remembered, and the log keeps the last 1,000 changes. Checks run every 15 seconds while the page is open; changes that happened while it was closed are logged when you come back.
+The last column, STRUCTURE, is not a coloured square: it says where price is and what it just did there (below).
+Green is bullish, red bearish, white neutral; the deeper the colour, the stronger the reading. Every time a square changes colour it goes into the alert log with that line's squares at that moment, pops up as a toast on whatever page is open, adds to the count on the tab, and can show a browser notification. Filter the log by ticker, line, indicator, colour (green, red, neutral) and period (last hour, today, 7 days); the filter is remembered, and the log keeps the last 1,000 changes. Checks run every 15 seconds while the page is open; changes that happened while it was closed are logged when you come back.
 
-**Timelapse:** SIGNALS → TIMELAPSE replays one ticker's board squares over time, one block per indicator (VWAP,
-S&D ZONE, BIAS, EMA 9, VOL) with its timeframes stacked inside it (1, 5, 15 and 30 minutes, hourly, daily, weekly), so one indicator's story on
+**Structure:** levels, zones and the value area are places, and what matters is how price behaves at them, so they
+are words, not colours. The places, on each timeframe from candles already closed: support and resistance levels
+touched 2 or more times, unbroken supply and demand zones (the "VWAP Supply & Demand Zones PRO" rules: a zone forms on
+a close across VWAP with volume over 1.2x its 20-bar average and a body over half the 14-bar ATR; supply from the high
++ 0.5% down to VWAP, demand from VWAP down to the low - 0.5%; a close beyond breaks it), the value area high and low
+of the last 100 candles' volume profile (FRVP, 30 rows, 70%), and intraday the opening range (09:30-10:00) and
+yesterday's high, low and close. The behaviours: FAILED BREAK (closed beyond a place, then straight back), BROKE AND
+HELD (two closes beyond), RETEST HELD (came back to a broken place and bounced off its new side), BOUNCED OFF /
+REJECTED AT (wicked into it and closed away), BACK IN VALUE (re-entered the value area from outside), and GAP HELD /
+GAP FILLED. ▲ means it points up, ▼ down; each carries its volume against the last 20 candles. The board's STRUCTURE
+column, the tab's STRUCTURE card, the home monitor cards, the timelapse's STRUCTURE block, AFTER A CHANGE, the replay
+and the alert log all show the same reading, and each new behaviour is logged and scored like a colour change. The old
+S&D ZONE, BIAS and FRVP squares are gone; the TREND verdict still counts the zone balance and the value area so the
+setup backtests stay comparable. `tests/structure.test.mjs` checks that a behaviour never uses a later candle.
+
+**Timelapse:** SIGNALS → TIMELAPSE replays one ticker's board squares over time, a STRUCTURE block first (one lane per
+timeframe, ▲/▼ marks at each behaviour, bigger on heavy volume, with every behaviour listed), then one block per
+indicator (VWAP, S-VWAP, EMA 9, VOL) with its timeframes stacked inside it (1, 5, 15 and 30 minutes, hourly, daily, weekly), so one indicator's story on
 every timeframe reads together. Each timeframe is a strip of colour runs: green, white or red as the board would have shown it when each bar
 closed (rebuilt from the bars, so it doesn't matter whether the page was open), deeper for stronger. On the right, its
 colour now and how long it has held; hover a stretch for when it started and ended. CHANGES lists every change, newest
