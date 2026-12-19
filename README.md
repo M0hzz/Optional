@@ -342,6 +342,34 @@ First results (12 tickers, December 2026):
   TREND gave 1h +8.1, 30m +4.7, 5m +1.7, 15m −1.2, daily −5.6, all within each other's margins.) The windows are short (a month or less of fine candles) and have no VIX, volume or earnings
   history. Each good setup's card says what the backtest found on its timeframe. The live scores decide.
 
+### Which structure behaviours work
+
+```bash
+node scripts/structure_backtest.mjs                      # 20 tickers, 5m 15m 1h 1d; --by place or --by vol to split rows
+```
+
+It runs the same `structure.js` the browser runs (a test keeps it free of anything browser-only) on every candle,
+and measures each behaviour by its **edge**: the move after it, in ATRs, in the direction it points, minus what going
+that way on the same ticker over the same days was worth anyway (so a rising market doesn't make every ▲ look good).
+The baseline leaves out candles whose forward window overlaps the pattern's lead-up or the behaviour's own outcome:
+without that, the breakout that makes a BROKE AND HELD leaked into its baseline and made it look like it reversed.
+The same behaviour within a candle on correlated tickers (returns correlating 0.5 or more) counts as one try, and the
+95% ranges count same-day tries (same-week on daily) together. Each row reads WORKS or BACKWARDS only if its range at
+6 candles clears zero and both halves of the period agree; NOTHING if the range sits within ±0.15 ATR (too small to
+pay an option's spread). A PLACEBO row of random candles in random directions is the check on the method: over 8
+random seeds (40 rows) it never read WORKS or BACKWARDS.
+
+First results (December 2026; 5m covers 3 weeks, 15m a month, 1h 6 months, daily 4½ years):
+
+- **BACK IN VALUE is the only behaviour with an edge.** From below: +0.23 ±0.23 ATR after 6 candles, +0.91 after 24
+  (daily +0.49 ±0.35). From above: +0.20 ±0.22 after 6, +0.67 after 24 (hourly +0.54 ±0.39), both halves agreeing.
+  The edge grows with time: it's a move back across the value area, not a quick pop.
+- **GAP UP HELD** looks good (+0.46 ±0.44) but on 33 tries from a few weeks of intraday candles: a lead, not a result.
+- **BROKE AND HELD, FAILED BREAK, BOUNCED OFF / REJECTED AT and RETEST HELD: no edge found.** Thousands of tries
+  each, every average within ±0.15 ATR of zero; BROKE ABOVE, HELD is measured tightly enough to call it nothing.
+  REJECTED AT and RETEST HELD (down) lean slightly the wrong way on every timeframe, not enough to be sure.
+- Intraday rows are thin until the candle store has more history; run it again in a few weeks.
+
 ## Are options cheap or expensive?
 
 Each ticker's tab has an OPTIONS PRICING card. It never says which way the stock goes, only whether buying options
