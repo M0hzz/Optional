@@ -130,11 +130,15 @@ are words, not colours. The places, on each timeframe from candles already close
 touched 2 or more times, unbroken supply and demand zones (the "VWAP Supply & Demand Zones PRO" rules: a zone forms on
 a close across VWAP with volume over 1.2x its 20-bar average and a body over half the 14-bar ATR; supply from the high
 + 0.5% down to VWAP, demand from VWAP down to the low - 0.5%; a close beyond breaks it), the value area high and low
-of the last 100 candles' volume profile (FRVP, 30 rows, 70%), and intraday the opening range (09:30-10:00) and
-yesterday's high, low and close. The behaviours: FAILED BREAK (closed beyond a place, then straight back), BROKE AND
+of the last 100 candles' volume profile (FRVP, 30 rows, 70%), and intraday the opening range (09:30-10:00, only on
+a day that has its 09:30 candle) and yesterday's high, low and close (regular session only: pre-market and after-hours
+candles never make or test a session place). The behaviours: FAILED BREAK (closed beyond a place, then straight back), BROKE AND
 HELD (two closes beyond), RETEST HELD (came back to a broken place and bounced off its new side), BOUNCED OFF /
-REJECTED AT (wicked into it and closed away), BACK IN VALUE (re-entered the value area from outside), and GAP HELD /
-GAP FILLED. ▲ means it points up, ▼ down; each carries its volume against the last 20 candles. The board's STRUCTURE
+REJECTED AT (wicked into it and closed away, on a candle at least half an ATR from high to low), BACK IN VALUE (re-entered the value area from outside), and GAP HELD /
+GAP FILLED. ▲ means it points up, ▼ down; each carries its volume against the last 20 candles. Every place has an
+id: a level that drifts as new touches are added stays the same level, and the same behaviour at the same place
+repeats only after 6 candles. A pattern over several candles (failed break, break and hold, retest, back in value) is
+judged against the place as it stood when the pattern started, not as it has moved since. The board's STRUCTURE
 column, the tab's STRUCTURE card, the home monitor cards, the timelapse's STRUCTURE block, AFTER A CHANGE, the replay
 and the alert log all show the same reading, and each new behaviour is logged and scored like a colour change. The old
 S&D ZONE, BIAS and FRVP squares are gone, and TREND no longer counts the zone balance or the value area. `tests/structure.test.mjs` checks that a behaviour never uses a later candle.

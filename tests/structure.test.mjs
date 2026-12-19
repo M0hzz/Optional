@@ -72,3 +72,71 @@ test("only closed candles are read", () => {
   assert.equal(ST.closedOnly(bars, "5m", { day: "2026-12-15", minute: 582 }).length, 2, "at 09:42 the 09:40 candle is still forming");
   assert.equal(ST.closedOnly(bars, "5m", { day: "2026-12-15", minute: 585 }).length, 3);
 });
+
+test("level identity: a level that drifts as touches are added keeps one id", () => {
+  // support near 100, then new touches a little higher pull its average up
+  const bars = around([101.5, { o: 101.5, h: 101.8, l: 100.45, c: 101.4 }, 102.5, 103.5, 102, { o: 102, h: 102.2, l: 100.5, c: 101.2 }, 102, 103, 102.5]);
+  const cb = B.computeBoard(bars), T = ST.tracker(), seen = [];
+  for (let i = 25; i < bars.length; i++) {
+    const P = ST.track(T, bars, "1d", cb, i);
+    const s = P.list.filter((p) => p.kind === "level" && Math.abs(p.price - 100.2) < 0.6)[0];
+    if (s) seen.push([s.id, s.price]);
+  }
+  const ids = new Set(seen.map((x) => x[0])), prices = seen.map((x) => x[1]);
+  assert.ok(Math.max(...prices) - Math.min(...prices) > 0.05, `the level drifted (${[...new Set(prices)]})`);
+  assert.equal(ids.size, 1, `one id: ${[...ids]}`);
+});
+
+test("cooldowns are keyed to the place's id", () => {
+  const ev = ST.scan(candles(3, 8), "5m", { from: 60 });
+  assert.ok(ev.length && ev.every((e) => e.place.id), "every behaviour names its place's id");
+  const last = new Map();
+  for (const e of ev) {
+    const k = `${e.kind}|${e.dir}|${e.place.id}`;
+    if (last.has(k)) assert.ok(e.i - last.get(k) >= ST.S.cool, `${k} repeated after ${e.i - last.get(k)} candles`);
+    last.set(k, e.i);
+  }
+});
+
+test("a failed break is judged against the level as it stood when the break started", () => {
+  const bars = around([100.5, 98.8, 101.2]), cb = B.computeBoard(bars), i = bars.length - 1;
+  const run = (shift) => {
+    const T = ST.tracker();
+    for (let j = 25; j < i; j++) ST.track(T, bars, "1d", cb, j);
+    if (shift) for (const [id, h] of T.hist) if (id.startsWith("L")) for (const j of [i - 1, i - 2, i - 3]) {
+      const r = h.get(j); if (r && Math.abs(r.price - 100) < 0.6) h.set(j, { ...r, price: 98 });
+    }
+    return ST.eventsAt(bars, "1d", cb, i, T).filter((e) => e.kind === "failed-break" && e.place.kind === "level");
+  };
+  const ok = run(false);
+  assert.equal(ok.length, 1, "fires against the level at the break");
+  assert.ok(Math.abs(ok[0].place.price - 100) < 0.6, "and names that level");
+  assert.equal(run(true).length, 0, "had the level been at 98 when the break started, 98.8 was never beyond it");
+});
+
+test("rejection needs a real candle: a tiny one with a wick into support doesn't count", () => {
+  const tiny = around([101.5, { o: 100.62, h: 100.65, l: 100.1, c: 100.64 }]);
+  const a = B.computeBoard(tiny).atr[tiny.length - 2];
+  assert.ok(0.55 < ST.S.minBar * a, `the test candle is under the minimum (ATR ${a.toFixed(2)})`);
+  assert.ok(!kinds(tiny, 40).includes(`rejection+@${tiny.length - 1}`), kinds(tiny, 40).join(" "));
+});
+
+test("opening range and yesterday's range use the regular session only", () => {
+  const bars = [], pad = (n) => String(n).padStart(2, "0");
+  const add = (day, m, h, l) => bars.push({ d: `${day}T${pad(Math.floor(m / 60))}:${pad(m % 60)}`, o: (h + l) / 2, h, l, c: (h + l) / 2, v: 1000 });
+  for (let m = 570; m < 960; m += 5) add("2026-12-14", m, 101, 99);
+  for (let m = 960; m < 1200; m += 5) add("2026-12-14", m, 120, 80);        // after hours: wild, must be ignored
+  for (let m = 240; m < 570; m += 5) add("2026-12-15", m, 130, 70);         // pre-market: wild, must be ignored
+  for (let m = 570; m < 600; m += 5) add("2026-12-15", m, 100.5, 99.5);
+  for (let m = 600; m < 700; m += 5) add("2026-12-15", m, 100.2, 99.8);
+  const P = ST.placesAt(bars, "5m", B.computeBoard(bars), bars.length - 1);
+  const at = (k) => P.list.find((p) => p.kind === k)?.price;
+  assert.deepEqual([at("OR high"), at("OR low")], [100.5, 99.5], "opening range from 09:30–10:00");
+  assert.deepEqual([at("PD high"), at("PD low"), at("PD close")], [101, 99, 100], "yesterday's regular session");
+  const pre = ST.placesAt(bars, "5m", B.computeBoard(bars), bars.findIndex((b) => b.d === "2026-12-15T05:00"));
+  assert.ok(!pre.list.some((p) => p.kind.startsWith("OR") || p.kind.startsWith("PD")), "no session places outside the session");
+  // a day missing its 09:30 candle has no opening range (and no gap)
+  const late = bars.filter((b) => b.d !== "2026-12-15T09:30");
+  const L = ST.placesAt(late, "5m", B.computeBoard(late), late.length - 1);
+  assert.ok(!L.list.some((p) => p.kind.startsWith("OR") || p.kind === "PD close"), "no opening range without the open");
+});
