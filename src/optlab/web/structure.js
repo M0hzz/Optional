@@ -274,3 +274,48 @@ export function closedOnly(bars, tf, clock) {
   while (n > 0 && end(bars[n - 1].d) > now) n--;
   return n === bars.length ? bars : bars.slice(0, n);
 }
+
+// ---------------------------------------------------------------- which behaviours to list (timelapse)
+// Longer timeframes matter more (rank 1 for 1 minute up to 7 for weekly). A 1-minute behaviour is listed only when
+// something backs it up:
+//   with     a behaviour pointing the same way on another timeframe whose candle overlaps it in time (give or take
+//            CURATE.near minutes), e.g. a 1-minute FAILED BREAK DOWN inside the 5-minute candle that BROKE ABOVE;
+//            intraday timeframes only (5 minutes to 1 hour): a daily candle spans the whole session
+//   in a run CURATE.run or more 1-minute behaviours in a row pointing the same way, each within CURATE.gap minutes
+//            of the one before
+// Every timeframe gets its `with` list too (confluence), and `rank` for sorting and styling.
+export const TF_RANK = { "1m": 1, "5m": 2, "15m": 3, "30m": 4, "1h": 5, "1d": 6, "1w": 7 };
+export const CURATE = { near: 5, run: 3, gap: 5 };
+const dayMin = (d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 60000;
+// A candle's time span in minutes since 1970 (New York clock): intraday from its start for its length, daily the
+// session 09:30-16:00, weekly Monday 09:30 to Friday 16:00 of its week.
+export function spanOf(d, tf) {
+  if (TF_MIN[tf]) { const s = dayMin(d) + minute(d); return [s, Math.min(s + TF_MIN[tf], dayMin(d) + 960)]; }
+  if (tf === "1w") return [dayMin(d) + 570, dayMin(d) + 4 * 1440 + 960];
+  return [dayMin(d) + 570, dayMin(d) + 960];
+}
+export function curate(events, opt = CURATE) {
+  const out = events.map((e) => ({ ...e, rank: TF_RANK[e.tf] || 0, span: spanOf(e.d, e.tf), with: [], run: 0 }));
+  for (let a = 0; a < out.length; a++) for (let b = a + 1; b < out.length; b++) {
+    const x = out[a], y = out[b];
+    if (x.tf === y.tf || x.dir !== y.dir) continue;
+    if ((x.tf === "1m" && !TF_MIN[y.tf]) || (y.tf === "1m" && !TF_MIN[x.tf])) continue;   // a whole day is too wide to call 1 minute "in sync
+    if (x.span[0] - opt.near < y.span[1] && y.span[0] - opt.near < x.span[1]) {
+      if (!x.with.includes(y.tf)) x.with.push(y.tf);
+      if (!y.with.includes(x.tf)) y.with.push(x.tf);
+    }
+  }
+  // runs of 1-minute behaviours the same way
+  const ones = out.filter((e) => e.tf === "1m").sort((p, q) => p.span[1] - q.span[1]);
+  for (let k = 0; k < ones.length;) {
+    let z = k;
+    while (z + 1 < ones.length && ones[z + 1].dir === ones[k].dir && ones[z + 1].span[1] - ones[z].span[1] <= opt.gap) z++;
+    if (z - k + 1 >= opt.run) for (let j = k; j <= z; j++) ones[j].run = z - k + 1;
+    k = z + 1;
+  }
+  for (const e of out) {
+    e.with.sort((p, q) => TF_RANK[q] - TF_RANK[p]);
+    e.keep = e.tf !== "1m" || e.with.length > 0 || e.run > 0;
+  }
+  return out;
+}

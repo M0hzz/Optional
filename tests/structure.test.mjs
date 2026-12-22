@@ -140,3 +140,23 @@ test("opening range and yesterday's range use the regular session only", () => {
   const L = ST.placesAt(late, "5m", B.computeBoard(late), late.length - 1);
   assert.ok(!L.list.some((p) => p.kind.startsWith("OR") || p.kind === "PD close"), "no opening range without the open");
 });
+
+test("timelapse list: 1-minute behaviours only with another timeframe or in a run", () => {
+  const ev = (tf, d, dir) => ({ tf, d, dir, kind: "failed-break" });
+  const c = ST.curate([
+    ev("1m", "2026-12-15T10:31", 1),            // inside the 10:30 5-minute candle, same way → with 5m
+    ev("5m", "2026-12-15T10:30", 1),
+    ev("1m", "2026-12-15T11:02", -1),           // alone → left out
+    ev("1m", "2026-12-15T12:00", 1), ev("1m", "2026-12-15T12:03", 1), ev("1m", "2026-12-15T12:07", 1),   // a run of 3
+    ev("1m", "2026-12-15T13:00", -1),           // a 5-minute behaviour nearby but the other way → left out
+    ev("5m", "2026-12-15T13:00", 1),
+    ev("1m", "2026-12-15T14:10", 1),            // same day as a daily behaviour pointing the same way
+    ev("1d", "2026-12-16", 1), ev("1m", "2026-12-16T15:59", 1),   // a daily behaviour alone doesn't back a 1-minute one
+  ]);
+  const keep = c.filter((e) => e.tf === "1m").map((e) => `${e.d.slice(11)}:${e.keep ? "Y" : "n"}`);
+  assert.deepEqual(keep, ["10:31:Y", "11:02:n", "12:00:Y", "12:03:Y", "12:07:Y", "13:00:n", "14:10:n", "15:59:n"]);
+  assert.deepEqual(c[1].with, ["1m"], "the 5-minute one knows the 1-minute agreed");
+  assert.equal(c.find((e) => e.d === "2026-12-15T12:03").run, 3);
+  assert.ok(c.filter((e) => e.tf !== "1m").every((e) => e.keep), "5 minutes and up are always listed");
+  assert.ok(ST.TF_RANK["1d"] > ST.TF_RANK["1h"] && ST.TF_RANK["1h"] > ST.TF_RANK["5m"]);
+});

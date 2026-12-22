@@ -322,9 +322,23 @@ export function createTimelapse(app) {
 
   // ------------------------------------------------------------------ structure: behaviours at places, not colours
   // One lane per timeframe: a mark at each behaviour (▲ points up, ▼ down), hover for what and where; the list below.
+  // What backs a behaviour up: other timeframes pointing the same way at the same time, or a 1-minute run.
+  const backing = (e) => [e.with?.length ? `with ${e.with.map((t) => TF_NAME[t]).join(", ")}` : "", e.run ? `${e.run} in a row` : ""].filter(Boolean).join(" · ");
   function structureBlock(cuts, days) {
     const box = el("section", "tl-block"), head = el("div", "tl-head"), grid = el("div", "tl-grid");
     const all = [];
+    // which behaviours are listed: everything from 5 minutes up, 1 minute only when another timeframe agrees or in a
+    // run (ST.curate); worked out first so 1-minute marks with nothing behind them can be drawn faint
+    const visible = [];
+    for (const c of cuts) {
+      if (c.missing || !c.d) continue;
+      const span = c.d.tl.end - c.d.tl.start + 1;
+      for (const e of c.d.stEvents || []) {
+        const x = days ? TL.placeBar(c.d.bars[e.i].d, c.tf, days)?.[0] ?? null : e.i >= c.d.tl.start ? (e.i - c.d.tl.start) / span : null;
+        if (x != null) visible.push({ ...e, tf: c.tf });
+      }
+    }
+    const cur = new Map(ST.curate(visible).map((e) => [`${e.tf}|${e.i}|${e.kind}|${e.dir}`, e]));
     for (const c of cuts) {
       if (c.missing || !c.d) continue;
       const fs = feeds(cfg.sym).find((f) => f.tf === c.tf);
@@ -336,28 +350,36 @@ export function createTimelapse(app) {
       for (const e of evs) {
         const x = xOf(e.i);
         if (x == null) continue;
-        shown++; last = e;
-        const m = el("i", `st-mk ${e.dir > 0 ? "up" : "dn"}${e.vol >= 1.5 ? " heavy" : ""}`, e.dir > 0 ? "▲" : "▼");
+        const ce = cur.get(`${c.tf}|${e.i}|${e.kind}|${e.dir}`) || { ...e, tf: c.tf, keep: true, with: [], run: 0, rank: 0 };
+        shown++; if (ce.keep) last = e;
+        const m = el("i", `st-mk ${e.dir > 0 ? "up" : "dn"}${e.vol >= 1.5 ? " heavy" : ""}${ce.keep ? "" : " faint"}`, e.dir > 0 ? "▲" : "▼");
         m.style.left = `${100 * x}%`;
-        m.title = `${closeLabel(e.d, c.tf)} · ${TF_NAME[c.tf]}: ${ST.eventLine(e)}`;
+        m.title = `${closeLabel(e.d, c.tf)} · ${TF_NAME[c.tf]}: ${ST.eventLine(e)}${backing(ce) ? ` · ${backing(ce)}` : ""}${ce.keep ? "" : " · not listed: no other timeframe agrees and not part of a run"}`;
         lane.append(m);
-        all.push({ ...e, tf: c.tf });
+        all.push(ce);
       }
       if (!fs) continue;
       grid.append(el("span", "tl-key", TF_NAME[c.tf]), lane,
         el("span", "tl-now st-now", last ? `${last.word} ${last.dir > 0 ? "▲" : "▼"}` : shown ? "" : "none here"));
     }
-    head.append(el("b", "", "STRUCTURE"), el("span", "", `behaviours at levels, zones, the value area, the opening range and yesterday's range · ${all.length} here · ▲ points up, ▼ down; bigger: 1.5× volume or more`));
+    const listed = all.filter((e) => e.keep), dropped = all.length - listed.length;
+    head.append(el("b", "", "STRUCTURE"), el("span", "", `behaviours at levels, zones, the value area, the opening range and yesterday's range · ${all.length} here · ▲ points up, ▼ down; bigger: 1.5× volume or more; faint: 1 minute with nothing behind it`));
     box.append(head, grid);
     const det = el("details", "tl-changes"), ul = el("ol", "tl-log");
-    det.append(el("summary", "", `EVERY BEHAVIOUR (${all.length}) · newest first`));
-    all.sort((a, b) => closeMinutes(b.d, b.tf) - closeMinutes(a.d, a.tf));
-    for (const e of all.slice(0, 150)) {
-      const li = el("li", "tl-ch st");
+    det.open = !!cfg.open?.structure;
+    det.addEventListener("toggle", () => { cfg.open = { ...(cfg.open || {}), structure: det.open }; save(); });
+    det.append(el("summary", "", `BEHAVIOURS (${listed.length}) · newest first${dropped ? ` · ${dropped} on 1 minute left out (no other timeframe agreed, not part of a run)` : ""}`));
+    // over 150: keep the longest timeframes (and the most backed-up) first, then show newest first
+    const pick = listed.slice().sort((a, b) => b.rank - a.rank || b.with.length - a.with.length || closeMinutes(b.d, b.tf) - closeMinutes(a.d, a.tf)).slice(0, 150);
+    pick.sort((a, b) => closeMinutes(b.d, b.tf) - closeMinutes(a.d, a.tf));
+    for (const e of pick) {
+      const li = el("li", `tl-ch st st-r${Math.min(e.rank, 6)}`);
       li.append(el("span", "tl-when", closeLabel(e.d, e.tf)), el("b", "", TF_NAME[e.tf]), el("span", "tl-move", `${e.word} ${e.dir > 0 ? "▲" : "▼"}`),
-        el("span", "tl-after", ST.placeText(e.place)), el("small", "", e.vol != null ? `${e.vol.toFixed(1)}× volume` : ""));
+        el("span", "tl-after", ST.placeText(e.place)),
+        el("small", "", [backing(e), e.vol != null ? `${e.vol.toFixed(1)}× volume` : ""].filter(Boolean).join(" · ")));
       ul.append(li);
     }
+    if (listed.length > 150) ul.append(el("li", "hint", `…and ${listed.length - 150} more on the shorter timeframes`));
     det.append(ul);
     box.append(det);
     return box;

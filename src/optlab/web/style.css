@@ -772,6 +772,12 @@ button.fresh { font: inherit; font-size: 10px; background: transparent; cursor: 
 .st-mk { position: absolute; top: 50%; transform: translate(-50%, -50%); font-style: normal; font-size: 9px; line-height: 1; color: #eaf6ff; cursor: default; }
 .st-mk.up { color: #ffd84a; } .st-mk.dn { color: #c77dff; } .st-mk.heavy { font-size: 13px; }
 .st-mk:hover { outline: 1px solid #fff; z-index: 3; }
+.st-mk.faint { opacity: 0.25; }
+/* the longer the timeframe, the louder the row: 1 minute dim, 5-15 minutes plain, 30 minutes and up brighter, daily+ bold */
+.tl-ch.st { border-left: 2px solid transparent; padding-left: 6px; }
+.tl-ch.st-r1 { opacity: 0.75; }
+.tl-ch.st-r4, .tl-ch.st-r5 { border-left-color: rgba(0, 240, 255, 0.45); }
+.tl-ch.st-r6 { border-left-color: var(--cyan); } .tl-ch.st-r6 .tl-move, .tl-ch.st-r6 b { font-weight: 800; color: #fff; }
 .st-now { color: var(--ink) !important; font-weight: 600; }
 .tl-ch.st .tl-move { color: #eaf6ff; }
 .rp-st { font-size: 11px; white-space: nowrap; } .rp-st small { color: var(--amber); }
