@@ -295,7 +295,7 @@ export function spanOf(d, tf) {
   return [dayMin(d) + 570, dayMin(d) + 960];
 }
 export function curate(events, opt = CURATE) {
-  const out = events.map((e) => ({ ...e, rank: TF_RANK[e.tf] || 0, span: spanOf(e.d, e.tf), with: [], run: 0 }));
+  const out = events.map((e) => ({ ...e, rank: TF_RANK[e.tf] || 0, span: spanOf(e.d, e.tf), with: [], links: [], run: 0 }));
   for (let a = 0; a < out.length; a++) for (let b = a + 1; b < out.length; b++) {
     const x = out[a], y = out[b];
     if (x.tf === y.tf || x.dir !== y.dir) continue;
@@ -303,6 +303,7 @@ export function curate(events, opt = CURATE) {
     if (x.span[0] - opt.near < y.span[1] && y.span[0] - opt.near < x.span[1]) {
       if (!x.with.includes(y.tf)) x.with.push(y.tf);
       if (!y.with.includes(x.tf)) y.with.push(x.tf);
+      x.links.push(b); y.links.push(a);
     }
   }
   // runs of 1-minute behaviours the same way
@@ -318,4 +319,23 @@ export function curate(events, opt = CURATE) {
     e.keep = e.tf !== "1m" || e.with.length > 0 || e.run > 0;
   }
   return out;
+}
+
+// Linked behaviours as groups, for the timelapse list: the longest-timeframe listed behaviour anchors a group and takes
+// the listed behaviours on other timeframes that it is linked to directly (same way, overlapping in time). Anchored,
+// not chained, so a busy stretch can't snowball into one group; intraday only (a daily candle would swallow the day:
+// daily and weekly rows stay on their own and keep their "with" tags). Members sorted longest timeframe first.
+export function linkGroups(cur) {
+  const time = (e) => e.span[1];
+  const order = cur.map((_, k) => k).filter((k) => cur[k].keep).sort((a, b) => cur[b].rank - cur[a].rank || time(cur[b]) - time(cur[a]));
+  const taken = new Set(), groups = [];
+  for (const k of order) {
+    if (taken.has(k)) continue;
+    taken.add(k);
+    const mem = [k];
+    if (TF_MIN[cur[k].tf]) for (const j of cur[k].links) if (!taken.has(j) && cur[j].keep && TF_MIN[cur[j].tf]) { taken.add(j); mem.push(j); }
+    const members = mem.map((j) => cur[j]).sort((a, b) => b.rank - a.rank || time(b) - time(a));
+    groups.push({ members, dir: cur[k].dir, rank: cur[k].rank, from: Math.min(...members.map((e) => e.span[0])), to: Math.max(...members.map(time)) });
+  }
+  return groups;
 }

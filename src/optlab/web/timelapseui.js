@@ -338,7 +338,26 @@ export function createTimelapse(app) {
         if (x != null) visible.push({ ...e, tf: c.tf });
       }
     }
-    const cur = new Map(ST.curate(visible).map((e) => [`${e.tf}|${e.i}|${e.kind}|${e.dir}`, e]));
+    const keyOf = (e) => `${e.tf}|${e.i}|${e.kind}|${e.dir}`;
+    const curArr = ST.curate(visible), cur = new Map(curArr.map((e) => [keyOf(e), e]));
+    // hover: a mark and its row (and every behaviour linked with it) glow together
+    const groups = ST.linkGroups(curArr), groupOf = new Map(), els = new Map();
+    for (const g of groups) { const ks = g.members.map(keyOf); for (const k of ks) groupOf.set(k, ks); }
+    const reg = (k, node) => { if (!els.has(k)) els.set(k, []); els.get(k).push(node); node.dataset.k = k; };
+    const glow = (keys, on, from) => {
+      box.classList.toggle("st-hovering", on);
+      for (const k of keys) for (const node of els.get(k) || []) node.classList.toggle("glow", on);
+      if (on && from === "mark" && det.open) {            // bring the row into view inside the list, not the page
+        const row = (els.get(keys[0]) || []).find((x) => x.tagName === "LI");
+        if (row && (row.offsetTop < ul.scrollTop || row.offsetTop > ul.scrollTop + ul.clientHeight - 24)) ul.scrollTop = row.offsetTop - ul.clientHeight / 3;
+      }
+    };
+    const hover = (node, k, from) => {
+      const keys = groupOf.get(k) || [k];
+      node.addEventListener("mouseenter", () => glow(keys, true, from));
+      node.addEventListener("mouseleave", () => glow(keys, false, from));
+    };
+    const det = el("details", "tl-changes"), ul = el("ol", "tl-log");
     for (const c of cuts) {
       if (c.missing || !c.d) continue;
       const fs = feeds(cfg.sym).find((f) => f.tf === c.tf);
@@ -355,6 +374,7 @@ export function createTimelapse(app) {
         const m = el("i", `st-mk ${e.dir > 0 ? "up" : "dn"}${e.vol >= 1.5 ? " heavy" : ""}${ce.keep ? "" : " faint"}`, e.dir > 0 ? "▲" : "▼");
         m.style.left = `${100 * x}%`;
         m.title = `${closeLabel(e.d, c.tf)} · ${TF_NAME[c.tf]}: ${ST.eventLine(e)}${backing(ce) ? ` · ${backing(ce)}` : ""}${ce.keep ? "" : " · not listed: no other timeframe agrees and not part of a run"}`;
+        reg(keyOf(ce), m); hover(m, keyOf(ce), "mark");
         lane.append(m);
         all.push(ce);
       }
@@ -365,21 +385,39 @@ export function createTimelapse(app) {
     const listed = all.filter((e) => e.keep), dropped = all.length - listed.length;
     head.append(el("b", "", "STRUCTURE"), el("span", "", `behaviours at levels, zones, the value area, the opening range and yesterday's range · ${all.length} here · ▲ points up, ▼ down; bigger: 1.5× volume or more; faint: 1 minute with nothing behind it`));
     box.append(head, grid);
-    const det = el("details", "tl-changes"), ul = el("ol", "tl-log");
     det.open = !!cfg.open?.structure;
     det.addEventListener("toggle", () => { cfg.open = { ...(cfg.open || {}), structure: det.open }; save(); });
     det.append(el("summary", "", `BEHAVIOURS (${listed.length}) · newest first${dropped ? ` · ${dropped} on 1 minute left out (no other timeframe agreed, not part of a run)` : ""}`));
-    // over 150: keep the longest timeframes (and the most backed-up) first, then show newest first
-    const pick = listed.slice().sort((a, b) => b.rank - a.rank || b.with.length - a.with.length || closeMinutes(b.d, b.tf) - closeMinutes(a.d, a.tf)).slice(0, 150);
-    pick.sort((a, b) => closeMinutes(b.d, b.tf) - closeMinutes(a.d, a.tf));
-    for (const e of pick) {
-      const li = el("li", `tl-ch st st-r${Math.min(e.rank, 6)}`);
+    // Linked behaviours on different timeframes are one entry: the longest timeframe's behaviour heads it, the others
+    // sit under it. Over 150 rows: the longest timeframes (then the biggest groups) are kept first; shown newest first.
+    const row = (e, inGroup = []) => {
+      const li = el("li", `tl-ch st st-r${Math.min(e.rank, 6)} ${e.dir > 0 ? "up" : "dn"}`);
+      const others = { ...e, with: e.with.filter((t) => !inGroup.includes(t)) };
       li.append(el("span", "tl-when", closeLabel(e.d, e.tf)), el("b", "", TF_NAME[e.tf]), el("span", "tl-move", `${e.word} ${e.dir > 0 ? "▲" : "▼"}`),
         el("span", "tl-after", ST.placeText(e.place)),
-        el("small", "", [backing(e), e.vol != null ? `${e.vol.toFixed(1)}× volume` : ""].filter(Boolean).join(" · ")));
+        el("small", "", [backing(others), e.vol != null ? `${e.vol.toFixed(1)}× volume` : ""].filter(Boolean).join(" · ")));
+      reg(keyOf(e), li); hover(li, keyOf(e), "row");
+      return li;
+    };
+    const ranked = groups.slice().sort((a, b) => b.rank - a.rank || b.members.length - a.members.length || b.to - a.to);
+    const pick = [];
+    let rows = 0;
+    for (const g of ranked) { if (rows >= 150) break; pick.push(g); rows += g.members.length; }
+    pick.sort((a, b) => b.to - a.to);
+    for (const g of pick) {
+      if (g.members.length === 1) { ul.append(row(g.members[0])); continue; }
+      const tfs = g.members.map((e) => e.tf), lead = g.members[0];
+      const li = el("li", `st-grp ${g.dir > 0 ? "up" : "dn"}`), sub = el("ol", "st-sub");
+      const head2 = el("div", "st-gh");
+      const per = [...new Set(tfs)].map((t) => { const n = tfs.filter((x) => x === t).length; return `${TF_NAME[t]}${n > 1 ? ` ×${n}` : ""}`; });
+      head2.append(el("b", "", `LINKED ${g.dir > 0 ? "▲" : "▼"}`), el("span", "", `${tfs.length} behaviours on ${per.length} timeframes · ${per.join(" + ")}`),
+        el("small", "", `led by ${TF_NAME[lead.tf]} ${lead.word} at ${closeLabel(lead.d, lead.tf)}`));
+      hover(head2, keyOf(lead), "row");
+      for (const e of g.members) sub.append(row(e, tfs));
+      li.append(head2, sub);
       ul.append(li);
     }
-    if (listed.length > 150) ul.append(el("li", "hint", `…and ${listed.length - 150} more on the shorter timeframes`));
+    if (rows < listed.length) ul.append(el("li", "hint", `…and ${listed.length - rows} more on the shorter timeframes`));
     det.append(ul);
     box.append(det);
     return box;

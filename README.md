@@ -149,7 +149,10 @@ timeframe, ▲/▼ marks at each behaviour, bigger on heavy volume) with a list 
 the longest timeframes are kept first), and each row says what backs it up ("with 15 MIN, 5 MIN": the same direction
 on another timeframe at the same time). A 1-minute behaviour is listed only when a 5-minute to hourly behaviour
 pointing the same way overlaps it in time, or it is one of 3 or more 1-minute behaviours in a row the same way, each
-within 5 minutes; the others stay on the lane, faint, and the list says how many were left out), then one block per
+within 5 minutes; the others stay on the lane, faint, and the list says how many were left out). Behaviours on
+different timeframes that point the same way at the same time are one LINKED entry, headed by the longest timeframe's
+behaviour with the others indented under it (daily and weekly stay on their own rows). Hover a mark or a row and it
+glows on the lanes and in the list together with everything linked to it, while the other marks dim.), then one block per
 indicator (VWAP, S-VWAP, EMA 9, VOL) with its timeframes stacked inside it (1, 5, 15 and 30 minutes, hourly, daily, weekly), so one indicator's story on
 every timeframe reads together. Each timeframe is a strip of colour runs: green, white or red as the board would have shown it when each bar
 closed (rebuilt from the bars, so it doesn't matter whether the page was open), deeper for stronger. On the right, its

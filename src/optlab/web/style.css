@@ -773,6 +773,20 @@ button.fresh { font: inherit; font-size: 10px; background: transparent; cursor: 
 .st-mk.up { color: #ffd84a; } .st-mk.dn { color: #c77dff; } .st-mk.heavy { font-size: 13px; }
 .st-mk:hover { outline: 1px solid #fff; z-index: 3; }
 .st-mk.faint { opacity: 0.25; }
+/* hover: the behaviour (and everything linked with it) glows on the lanes and in the list; the rest dims */
+.st-mk { transition: transform 0.12s, opacity 0.12s, text-shadow 0.12s; }
+.st-hovering .st-mk:not(.glow) { opacity: 0.18; }
+.st-mk.glow { transform: translate(-50%, -50%) scale(1.9); opacity: 1; z-index: 4; text-shadow: 0 0 4px currentColor, 0 0 10px currentColor, 0 0 18px currentColor; }
+.tl-ch.st.glow { background: rgba(255, 216, 74, 0.10); box-shadow: inset 3px 0 0 #ffd84a, 0 0 12px rgba(255, 216, 74, 0.25); opacity: 1; }
+.tl-ch.st.dn.glow { background: rgba(199, 125, 255, 0.12); box-shadow: inset 3px 0 0 #c77dff, 0 0 12px rgba(199, 125, 255, 0.3); }
+.tl-ch.st .tl-move { color: var(--ink); } .tl-ch.st.up .tl-move { color: #ffd84a; } .tl-ch.st.dn .tl-move { color: #c77dff; }
+/* a linked group: a header, its behaviours indented under it */
+.st-grp { border-top: 1px dashed var(--grid); padding: 4px 0 2px; }
+.st-grp > .st-gh { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 11px; letter-spacing: 0.04em; cursor: default; }
+.st-grp.up > .st-gh b { color: #ffd84a; } .st-grp.dn > .st-gh b { color: #c77dff; }
+.st-grp > .st-gh small { color: var(--dim); }
+.st-sub { list-style: none; margin: 2px 0 0; padding: 0 0 0 14px; border-left: 1px solid rgba(255, 255, 255, 0.12); }
+.st-sub > .tl-ch:first-child { border-top: 0; }
 /* the longer the timeframe, the louder the row: 1 minute dim, 5-15 minutes plain, 30 minutes and up brighter, daily+ bold */
 .tl-ch.st { border-left: 2px solid transparent; padding-left: 6px; }
 .tl-ch.st-r1 { opacity: 0.75; }

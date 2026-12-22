@@ -160,3 +160,15 @@ test("timelapse list: 1-minute behaviours only with another timeframe or in a ru
   assert.ok(c.filter((e) => e.tf !== "1m").every((e) => e.keep), "5 minutes and up are always listed");
   assert.ok(ST.TF_RANK["1d"] > ST.TF_RANK["1h"] && ST.TF_RANK["1h"] > ST.TF_RANK["5m"]);
 });
+
+test("linked behaviours group under the longest timeframe, without snowballing", () => {
+  const ev = (tf, d, dir) => ({ tf, d, dir, kind: "break-hold" });
+  const c = ST.curate([
+    ev("1h", "2026-12-15T10:30", 1), ev("15m", "2026-12-15T10:45", 1), ev("5m", "2026-12-15T10:50", 1), ev("1m", "2026-12-15T10:52", 1),
+    ev("5m", "2026-12-15T13:00", 1), ev("1m", "2026-12-15T13:02", 1),        // a separate pair later
+    ev("15m", "2026-12-15T13:00", -1),                                         // other direction: on its own
+    ev("1d", "2026-12-15", 1),                                                  // daily stays on its own row
+  ]);
+  const g = ST.linkGroups(c).map((x) => x.members.map((e) => `${e.tf}@${e.d.slice(11) || "day"}`).join(" "));
+  assert.deepEqual(g.sort(), ["15m@13:00", "1d@day", "1h@10:30 15m@10:45 5m@10:50 1m@10:52", "5m@13:00 1m@13:02"].sort());
+});
