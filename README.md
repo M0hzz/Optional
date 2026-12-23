@@ -234,6 +234,20 @@ bash scripts/run.sh            # http://127.0.0.1:8600
 
 Over Tailscale it's the same address as before, `https://<computer>.<tailnet>.ts.net/`, because it uses the same port (8600) as the old dashboard.
 
+### On your phone, without your computer (GitHub Codespaces)
+
+When the computer that runs optlab is off, run a copy on GitHub's machines instead:
+
+1. On your phone, open the repository on github.com (in the browser, not the GitHub app), switch to the branch you
+   use, then **Code → Codespaces → Create codespace on <branch>**.
+2. Wait a couple of minutes while it sets up; optlab starts by itself (`scripts/codespace.sh`).
+3. Open the **PORTS** tab and tap the address next to **optlab (8600)**, or go to
+   `https://<codespace-name>-8600.app.github.dev`. The port is private: only your GitHub login opens it.
+
+The copy has its own scores and calls (not your computer's), no option chains unless you add your Tastytrade
+details as Codespaces secrets, and it stops after about 30 idle minutes (open it again from **Code → Codespaces**).
+Personal GitHub accounts get a monthly allowance of free Codespaces hours; stop or delete it when you're done.
+
 ## Live option quotes from Tastytrade
 
 CBOE's free delayed feed now turns optlab's requests away, so option chains need a Tastytrade account (free API access

@@ -1,0 +1,19 @@
+{
+  "name": "optlab",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+  "postCreateCommand": "python3 -m venv .venv && .venv/bin/pip install --quiet -r requirements.txt",
+  "postStartCommand": "bash scripts/codespace.sh",
+  "forwardPorts": [
+    8600
+  ],
+  "portsAttributes": {
+    "8600": {
+      "label": "optlab",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "containerEnv": {
+    "OPTLAB_ALLOWED_HOSTS": "localhost,127.0.0.1,::1,*.app.github.dev",
+    "PIP_DISABLE_PIP_VERSION_CHECK": "1"
+  }
+}

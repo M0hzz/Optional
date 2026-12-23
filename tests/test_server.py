@@ -247,6 +247,20 @@ def test_only_known_hosts_and_no_stack_traces(client):
     assert r.status_code == 500 and "division" not in r.text and "Traceback" not in r.text
 
 
+def test_behind_a_forwarder_like_codespaces(tmp_path, monkeypatch):
+    monkeypatch.setattr(market, "date", type("D", (date,), {"today": classmethod(lambda cls: TODAY)}))
+    app = create_app(fetch_chain=lambda s: PAYLOAD, fetch_bars=lambda s, tf="1d": bars(),
+                     allowed_hosts=["localhost", "127.0.0.1", "*.app.github.dev"])
+    c = TestClient(app, base_url="http://localhost")
+    name = "fluffy-space-x9-8600.app.github.dev"
+    assert c.get("/api/chain/IWM", headers={"Host": name}).status_code == 200, "the forwarded name answers when allowed"
+    sig = {"key": "vwap", "sym": "SPY", "tf": "5m", "dir": 1, "at": "2026-12-15T10:00", "price": 600.0, "atr": 1.0}
+    put = lambda **h: c.put("/api/scores/signals", json={"signals": [sig]}, headers={"x-optlab": "1", **h}).status_code
+    assert put(origin=f"https://{name}", **{"x-forwarded-host": name}) == 200, "arrives as localhost, page on the forwarded name"
+    assert put(origin="https://evil.example", **{"x-forwarded-host": "evil.example"}) == 403, "a forwarded name not allowed"
+    assert put(origin="https://evil.example") == 403
+
+
 def test_version_changes_when_the_page_files_do(client, tmp_path, monkeypatch):
     import optlab.api as api_mod
 

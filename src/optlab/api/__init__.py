@@ -131,8 +131,12 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             # Writes come only from optlab's own page: a custom header (which another site's page can't send without
             # a CORS permission this server never gives) and, when the browser says where it came from, this host.
+            # Behind a forwarder (GitHub Codespaces) the request can arrive as localhost while the page's origin is
+            # the forwarded name: that counts as this host only when the forwarder's name is itself an allowed host.
             origin = request.headers.get("origin")
-            same = not origin or origin.split("://", 1)[-1].lower() == request.headers.get("host", "").lower()
+            fwd = request.headers.get("x-forwarded-host", "").split(",")[0].strip().lower()
+            o = origin.split("://", 1)[-1].lower() if origin else ""
+            same = not origin or o == request.headers.get("host", "").lower() or (fwd and o == fwd and host_ok(fwd, allowed))
             if request.headers.get("x-optlab") != "1" or not same:
                 return JSONResponse({"error": "Changes are accepted only from optlab's own page."}, 403)
         resp = await call_next(request)
