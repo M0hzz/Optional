@@ -16,6 +16,7 @@ mid price (Black-Scholes, the same model the page uses). Open interest isn't in 
 from __future__ import annotations
 
 import json
+import re
 import math
 import os
 import random
@@ -155,6 +156,8 @@ def login_error(r) -> str:
     code, desc = code.strip()[:40], " ".join(desc.split())[:160]
     said = f": {code}" + (f" ({desc})" if desc else "") if code else (f": {desc}" if desc else "")
     hint = LOGIN_HINTS.get(code.lower())
+    if not hint and re.search(r"grant.*(deactivat|revok|expir|invalid)|(deactivat|revok|expir).*grant", f"{code} {desc}", re.I):
+        hint = LOGIN_HINTS["invalid_grant"]                      # Tastytrade sometimes says it in words ("Grant deactivated")
     return (f"Tastytrade refused the login (HTTP {r.status_code}{said}). "
             + (f"That means {hint}. " if hint else "Check the client secret and refresh token. ")
             + "README: Live option quotes from Tastytrade.")
