@@ -158,6 +158,9 @@ def login_error(r) -> str:
     hint = LOGIN_HINTS.get(code.lower())
     if not hint and re.search(r"grant.*(deactivat|revok|expir|invalid)|(deactivat|revok|expir).*grant", f"{code} {desc}", re.I):
         hint = LOGIN_HINTS["invalid_grant"]                      # Tastytrade sometimes says it in words ("Grant deactivated")
+    if not hint and re.search(r"secret", f"{code} {desc}", re.I):   # "Client secret mismatch"
+        hint = ("the client secret doesn't belong to the application that issued the grant (or is an old one): from ONE "
+                "application, copy its current client secret, then create a new grant there, and put both in the file")
     return (f"Tastytrade refused the login (HTTP {r.status_code}{said}). "
             + (f"That means {hint}. " if hint else "Check the client secret and refresh token. ")
             + "README: Live option quotes from Tastytrade.")

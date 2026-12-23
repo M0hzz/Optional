@@ -124,6 +124,7 @@ def test_a_refused_login_says_tastytrades_reason():
     assert "client secret is wrong" in msg({"error": "invalid_client"})
     assert "HTTP 400: some_code (Something odd)" in msg({"error": {"code": "some_code", "message": "Something odd"}})
     assert "Check the client secret and refresh token" in msg(None)
+    assert "ONE application" in msg({"error": "Client secret mismatch"})
     assert "Create Grant" in msg({"error": "Grant deactivated"}) and "Create Grant" in msg({"message": "Grant deactivated"})
 
 
