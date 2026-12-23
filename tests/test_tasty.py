@@ -110,6 +110,22 @@ def test_login_once_renew_on_401_and_a_clear_error_for_a_bad_token():
         bad.instruments("SPY")
 
 
+def test_a_refused_login_says_tastytrades_reason():
+    class Refuse:
+        def __init__(self, body): self.body = body
+        def post(self, *a, **k): return R(400, self.body)
+    def msg(body):
+        with pytest.raises(market.MarketError) as e:
+            tasty.Tasty({"client_secret": "SECRET-xyz", "refresh_token": "TOKEN-abc"}, session=Refuse(body)).instruments("SPY")
+        assert "SECRET-xyz" not in str(e.value) and "TOKEN-abc" not in str(e.value)
+        return str(e.value)
+    m = msg({"error": "invalid_grant", "error_description": "Grant revoked"})
+    assert "HTTP 400: invalid_grant (Grant revoked)" in m and "Create Grant" in m
+    assert "client secret is wrong" in msg({"error": "invalid_client"})
+    assert "HTTP 400: some_code (Something odd)" in msg({"error": {"code": "some_code", "message": "Something odd"}})
+    assert "Check the client secret and refresh token" in msg(None)
+
+
 def test_instruments_page_through_and_read_either_spelling():
     items = chain_items() + chain_items(camel=True, exp="2026-12-04")
     rows = client(FakeAPI(items, pages=3)).instruments("SPY")

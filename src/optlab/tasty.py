@@ -128,6 +128,38 @@ def bs_delta(S, K, T, iv, is_call, r=RATE) -> float | None:
     return _ncdf(d1) if is_call else _ncdf(d1) - 1
 
 
+# What Tastytrade's login refusal means, by the standard OAuth error code it sends back.
+LOGIN_HINTS = {
+    "invalid_grant": "the refresh token isn't valid any more (the grant was deleted or replaced, or the token was copied "
+                     "wrong): create a new grant (Manage -> Create Grant) and put its refresh token in the file",
+    "invalid_client": "the client secret is wrong (or was regenerated): copy the application's current client secret "
+                      "into the file",
+    "unauthorized_client": "this application isn't allowed to log in this way: check it has the read scope",
+    "invalid_request": "the login was missing something: check the file has both client_secret and refresh_token",
+}
+
+
+def login_error(r) -> str:
+    """The message for a refused login, with Tastytrade's own reason when it gives one (never the credentials)."""
+    code = desc = ""
+    try:
+        body = r.json()
+        if isinstance(body, dict):
+            e = body.get("error")
+            if isinstance(e, dict):                                   # Tastytrade's own shape: {"error": {"code", "message"}}
+                code, desc = str(e.get("code") or ""), str(e.get("message") or "")
+            else:
+                code, desc = str(e or ""), str(body.get("error_description") or body.get("message") or "")
+    except Exception:
+        pass
+    code, desc = code.strip()[:40], " ".join(desc.split())[:160]
+    said = f": {code}" + (f" ({desc})" if desc else "") if code else (f": {desc}" if desc else "")
+    hint = LOGIN_HINTS.get(code.lower())
+    return (f"Tastytrade refused the login (HTTP {r.status_code}{said}). "
+            + (f"That means {hint}. " if hint else "Check the client secret and refresh token. ")
+            + "README: Live option quotes from Tastytrade.")
+
+
 class Tasty:
     """One logged-in client: an access token (15 minutes, renewed a minute early) and the requests that use it."""
 
@@ -150,8 +182,7 @@ class Tasty:
         except Exception:
             raise MarketError("Can't reach Tastytrade to log in. Check the connection.") from None
         if r.status_code != 200:
-            raise MarketError(f"Tastytrade refused the login (HTTP {r.status_code}). Check the client secret and refresh "
-                              "token (README: Live option quotes from Tastytrade).")
+            raise MarketError(login_error(r))
         data = r.json()
         self._token = data.get("access_token")
         if not self._token:
