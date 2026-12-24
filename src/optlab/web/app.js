@@ -10,6 +10,7 @@ import { tfShort, longTermLevels, mergeLongTerm } from "./levelread.js";
 import * as DH from "./datahealth.js";
 import { createPredict } from "./predictui.js";
 import { createTimelapse } from "./timelapseui.js";
+import { createOmni } from "./omniui.js";
 import { createScores } from "./scores.js";
 import { createSetups } from "./setup.js";
 import { optCard } from "./optvol.js";
@@ -71,6 +72,7 @@ const live = new Map();        // SYM -> latest live quote
 let lastLive = 0, liveBusy = false, liveFailed = false;
 let signals = null;
 let predict = null;
+let omni = null;
 let timelapse = null;
 let scores = null;
 // SIGNALS has two views: the board and alert log, or the timelapse.
@@ -107,7 +109,7 @@ function newTab(from = {}) {
 function saveTabs() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      active: view === "home" ? -1 : view === "signals" ? -2 : view === "predict" ? -4 : tabs.indexOf(st), tabs: tabs.map((t) => Object.fromEntries(KEEP.map((k) => [k, t[k]]))),
+      active: view === "home" ? -1 : view === "signals" ? -2 : view === "predict" ? -4 : view === "omni" ? -5 : tabs.indexOf(st), tabs: tabs.map((t) => Object.fromEntries(KEEP.map((k) => [k, t[k]]))),
     }));
   } catch { /* a private window: tabs just aren't remembered */ }
 }
@@ -167,6 +169,18 @@ function showPredict() {
   renderTab();
   predict.refresh();
   predict.render();
+  home.render();
+}
+
+function showOmni() {
+  stopPlay();
+  view = "omni";
+  saveTabs();
+  say("");
+  renderTabs();
+  renderTab();
+  omni.seen();
+  omni.render();
   home.render();
 }
 
@@ -230,6 +244,8 @@ function renderTabs() {
   $("tab-signals").setAttribute("aria-selected", view === "signals");
   $("tab-predict").classList.toggle("on", view === "predict");
   $("tab-predict").setAttribute("aria-selected", view === "predict");
+  $("tab-omni").classList.toggle("on", view === "omni");
+  $("tab-omni").setAttribute("aria-selected", view === "omni");
   box.replaceChildren(...tabs.map((t, i) => {
     const el = document.createElement("div");
     el.className = `tab${t === st && view === "tab" ? " on" : ""}${t.pick ? (t.pick.isCall ? " call" : " put") : ""}`;
@@ -688,6 +704,7 @@ function renderTab() {
   $("signals").hidden = view !== "signals";
   renderSigSub();
   $("predict").hidden = view !== "predict";
+  $("omni").hidden = view !== "omni";
   if (view !== "tab") {
     for (const id of ["empty", "pick", "hud", "deck", "live"]) $(id).hidden = true;
     $("sym").value = "";
@@ -1516,6 +1533,7 @@ function wire() {
   });
   $("tab-home").addEventListener("click", showHome);
   $("tab-signals").addEventListener("click", showSignals);
+  $("tab-omni").addEventListener("click", showOmni);
   $("tab-predict").addEventListener("click", showPredict);
   $("sig-sub-board").addEventListener("click", () => setSigSub("board"));
   $("sig-sub-tl").addEventListener("click", () => setSigSub("tl"));
@@ -1660,7 +1678,7 @@ function restore() {
   });
   if (!tabs.length) tabs.push(newTab());
   st = tabs[Math.min(Math.max(saved?.active ?? 0, 0), tabs.length - 1)];
-  view = saved ? ({ "-1": "home", "-2": "signals", "-3": "home", "-4": "predict" }[saved.active] || "tab") : "home";      // a first visit starts on the home page
+  view = saved ? ({ "-1": "home", "-2": "signals", "-3": "home", "-4": "predict", "-5": "omni" }[saved.active] || "tab") : "home";      // a first visit starts on the home page
   for (const t of tabs) if (t.sym) t.loading = true;
   renderTabs();
   renderTab();
@@ -1693,6 +1711,10 @@ timelapse = createTimelapse({
   $, api, onTimelapse: () => view === "signals" && sigSub === "tl",
   symbols: () => [...new Set([...tabs.filter((t) => t.sym).map((t) => t.sym), ...home.symbols()])],
 });
+omni = createOmni({
+  $, api, clock: () => DC.marketClock(), onOmni: () => view === "omni", showOmni, openSymbol,
+  symbols: () => [...new Set([...tabs.filter((t) => t.sym).map((t) => t.sym), ...home.symbols()])],
+});
 predict = createPredict({
   $, api, put, clock: () => DC.marketClock(), livePrice: (s) => live.get(s)?.price ?? null, onPredict: () => view === "predict",
   defaultTickers: () => [...new Set([...tabs.filter((t) => t.sym).map((t) => t.sym), ...home.symbols()])],
@@ -1704,7 +1726,7 @@ signals.refresh();
 if (view === "signals" && sigSub === "tl") timelapse.refresh();
 if (view === "signals" && sigSub === "sc") scores.refresh();
 predict.refresh();
-home.refresh().then(() => { lastPoll = Date.now(); renderFresh(); });
+home.refresh().then(() => { lastPoll = Date.now(); renderFresh(); omni.refresh(); });
 loadHealth().then(renderData);
 $("fresh").addEventListener("click", () => {
   const h = $("health"), open = h.hidden;

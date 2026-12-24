@@ -34,6 +34,7 @@
     <button class="tab-home" id="tab-home" role="tab">&#9962; HOME</button>
     <button class="tab-home tab-signals" id="tab-signals" role="tab">&#9873; SIGNALS <small></small></button>
     <button class="tab-home tab-predict" id="tab-predict" role="tab">&#9678; PREDICT</button>
+    <button class="tab-home tab-omni" id="tab-omni" role="tab" title="Every behaviour on every ticker, graded by the backtest, with alerts">&#9673; OMNI-CONSOLE <small></small></button>
     <div class="tabs" id="tabs" role="tablist"></div>
     <button class="btn tab-add" id="tab-add">+ NEW TAB</button>
   </nav>
@@ -85,6 +86,32 @@
         </form>
         <p class="hint">Each row compares the anchor with one linked symbol: how tightly they move together (60 days), how much the anchor moves per 1%
           move in the link, who has led over 5 and 20 days, and how far today's move is from what the link implies. Flags mark divergences.</p>
+      </section>
+    </div>
+
+    <div id="omni" class="home" hidden>
+      <section class="panel">
+        <h2><span class="step">&#9673;</span> OMNI-CONSOLE <span class="tag">EVERY BEHAVIOUR · EVERY TICKER · GRADED BY WHAT IT HAS BEEN WORTH</span></h2>
+        <div class="om-bar" id="om-bar"></div>
+        <div class="om-matrix" id="om-matrix"></div>
+        <p class="hint">Each row is a ticker from your tabs and the home monitor; each cell, the strongest behaviour still in play on that timeframe
+          (PROVEN first, then AGAINST, LEANS, UNPROVEN; +N more; hover for the full story). READ adds up the graded ones: PROVEN counts its edge, LEANS half, AGAINST counts the other way, UNPROVEN nothing.
+          Click a row to show only that ticker below; click the name to open it.</p>
+      </section>
+      <section class="panel">
+        <h2><span class="step">&#9673;</span> BEHAVIOUR FEED <span class="tag">NEWEST FIRST</span></h2>
+        <div id="om-feed"></div>
+      </section>
+      <section class="panel">
+        <h2><span class="step">?</span> HOW TO READ IT</h2>
+        <div class="om-legend">
+          <p><span class="om-tier om-proven">PROVEN</span> read WORKS in the backtest on its timeframe (or all timeframes together): price kept going its way more than usual.</p>
+          <p><span class="om-tier om-leans">LEANS</span> at least +0.10 ATR the right way in both halves of the period, but not proven. Could be luck.</p>
+          <p><span class="om-tier om-unproven">UNPROVEN</span> no measurable edge either way so far. Context, not a signal.</p>
+          <p><span class="om-tier om-against">AGAINST</span> price has tended to go the OTHER way after it. A warning, and it pops up with PROVEN.</p>
+          <p><b>IMPACT</b> is the measured edge in ATRs over the next 6 candles of that timeframe, times today's ATR: a typical extra move per share, not a promise.</p>
+          <p class="hint" id="om-notes"></p>
+        </div>
       </section>
     </div>
 

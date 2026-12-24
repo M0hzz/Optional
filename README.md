@@ -234,6 +234,33 @@ bash scripts/run.sh            # http://127.0.0.1:8600
 
 Over Tailscale it's the same address as before, `https://<computer>.<tailnet>.ts.net/`, because it uses the same port (8600) as the old dashboard.
 
+## OMNI-CONSOLE: every behaviour, every ticker, graded
+
+The OMNI-CONSOLE tab watches every ticker in your tabs and on the home monitor, on 1 min, 5 min, 15 min, 30 min,
+1 hour and daily candles at once, from the moment the page loads (whatever page you're on). Each structure behaviour is
+graded by what it has actually been worth in the structure backtest:
+
+- **PROVEN**: read WORKS on its timeframe (or all timeframes together). Today that's *back in value* (daily from
+  below, hourly from above, and from below on every timeframe pooled) and *bounced off* on 1-minute candles.
+- **LEANS**: at least +0.10 ATR the right way in both halves of the period, but not proven.
+- **UNPROVEN**: no measurable edge so far; context, not a signal.
+- **AGAINST**: price has tended to go the other way after it (5-minute *retest held* down). A warning.
+
+**Impact** is the measured edge (ATRs over the next 6 candles of that timeframe) times today's ATR: a typical extra
+move per share, not a promise. **READ** adds up each ticker's graded behaviours still in play: BACKED UP/DOWN when a
+PROVEN one leads, LEANS when only LEANS ones do, MIXED when they disagree, UNPROVEN ONLY or QUIET.
+
+Pop-ups (a toast, an optional tone and system notification, a count on the tab) fire for new behaviours on a candle
+that just closed: by default PROVEN and AGAINST only, which is a handful a day; **+ LEANS** or **EVERYTHING** for more.
+1-minute behaviours count only when another timeframe backs them or they're the 3rd in a quick run.
+
+Links to other timeframes are shown but don't raise the grade: counted fairly (only timeframes whose candle had
+already closed when the alert fired), linked behaviours showed no extra edge. Counted with hindsight they looked
+like +0.27 ATR, which was look-ahead. Refresh the grades after collecting more candles:
+
+    node scripts/structure_backtest.mjs --tf 1m,5m,15m,30m,1h,1d --emit src/optlab/web/impact.js
+    node scripts/structure_backtest.mjs --tf 1m,5m,15m,30m,1h --by linked     # linked vs solo, per behaviour
+
 ### On your phone, without your computer (GitHub Codespaces)
 
 When the computer that runs optlab is off, run a copy on GitHub's machines instead:
