@@ -17,7 +17,7 @@ The grade, the same for every signal so they compare fairly:
            "control": {"target", "stop", "timeout", "r"} (CONTROLS random entries on the same ticker and bars, graded
            the same way: the baseline a signal must beat; random lands a little under 50% because a bar that reaches
            both counts as the stop)}
-The server enforces honesty the same way predictions.py does: a signal is accepted only within a few minutes of
+The server enforces honesty: a signal is accepted only within a few minutes of
 when it says it happened, so nothing can be back-dated once its outcome is known.
 """
 from __future__ import annotations

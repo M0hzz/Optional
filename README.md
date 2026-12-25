@@ -52,40 +52,6 @@ above. "15m 3.1× ▲" is the last 15 minutes against the same 15 minutes on oth
 signal board's VOL square is the last bar's volume against normal for that bar, green when heavy volume pushed the
 price up, red when it pushed it down, white when the volume was ordinary.
 
-**Prediction center:** the PREDICT tab is for calling how a ticker will move before it does, from the week down to
-10 minutes. Pick a ticker and a week; call the WEEK, any of its 5 DAYS, a day's 7 HOURS (the last is 15:30–16:00), or an
-hour's six 10-MINUTE slots, each with one of: RESISTANCE BREAKS, REJECTED AT RESISTANCE, SUPPORT BREAKS, BOUNCE OFF
-SUPPORT, VOLUME SPIKE ▲, VOLUME SPIKE ▼, CHOP. Add a note for why (news, sentiment: whatever the chart can't see).
-- **Locked and judged:** a call can change until its slot starts. When the slot is over it's judged against the
-  nearest resistance and support at its opening price, found only from bars before it started (daily bars for weeks and
-  days, 15-minute for hours, 5-minute for 10 minutes): breaks = closes beyond the level; rejected / bounce = reaches it
-  and closes back; volume spike = at least 2× the normal volume for that slot, closing up or down; chop = none of these.
-  The result is saved for good.
-- **Chance and optlab's call:** each slot shows how often each condition happened on earlier slots of the same size,
-  for the same ticker, starting in the same spot (near resistance, near support, or between). That's what a guess with
-  no skill would hit; optlab's own call is the most frequent one. The scorecard compares you with both, per timeframe
-  and per condition, so you can see where your calls beat chance and where optlab's do better.
-- **The chart** shows the week before and the week you're calling (VIEW: 2 WEEKS, WEEK or one DAY), with the real
-  price up to now. Your predictions are dotted: gold for what's still ahead, grey once their time has passed (kept as
-  you made them; the dot at the end of each call turns green or red when judged). What's ahead always restarts from
-  where the real price is now (the day's close once a day ends), keeping its shape.
-- **✎ DRAW** your own path: drag to the right of NOW. Drawing over a stretch replaces it; ERASE AHEAD clears what's
-  ahead (what's past stays: the server keeps it as it was). In 2 WEEKS or WEEK view the line sets the day calls it
-  covers; in DAY view, that day's hour and 10-minute calls (✎ DRAWN). Each is read off the line against the slot's own
-  levels, like a real slot but without volume, and re-read as the price moves until the slot starts; bigger slots the
-  line covers are read off it too. Picking a call on a drawn slot replaces that part of the line.
-- **The cascade:** the chart draws the path your calls make through the week (the finest calls win: an hour's calls
-  replace its day's shape), over the real price. Fill in smaller slots and each bigger slot above follows them
-  (↑ FROM INSIDE): their path, judged against the bigger slot's own levels (breaks first, then touches, then volume
-  spikes, else chop; a path touching both levels is a bounce if it ends up, a rejection if down). 10 minutes roll into
-  the hour, hours into the day, days into the week. To make a bigger call rule instead, pick a call on it, or tick
-  TAKES PRECEDENCE (★): the open calls under it are cleared and stay blocked until you untick it. A slot that has
-  started is locked, so later changes under it don't move it. A ⚠ marks a call of yours whose calls underneath mostly
-  point the other way. FILL EMPTY WITH OPTLAB'S puts optlab's call in a row's open slots.
-- Calls are kept on the server (`~/.local/share/optlab/predictions.json`, or `OPTLAB_DATA_DIR`), so every device sees
-  the same ones. Hour and 10-minute calls are judged from 5-minute bars, which reach back 10 days: keep optlab running
-  (or open it) within that time.
-
 **Scan:** on a ticker's tab, SCAN EVERY EXPIRATION lists calls or puts across every expiration up to DAYS OUT
 (7 to 90), within the tab's budget and above a MIN DELTA, with lottery tickets hidden unless you show them. Each row:
 COST (one contract), DELTA, PER $1 (what one contract gains or loses on a $1 move), PER $100 (that for every $100
@@ -339,7 +305,7 @@ SIGNALS → SCORES grades every signal optlab makes, so you can see which ones a
   stop), the average result in R, and how far price went for and against. UP FIRST is how
   often price went up first at those same moments, so a signal that only won because the market rose is easy to spot.
   Under 30 graded signals a row says "too few to tell".
-- Kept in `~/.local/share/optlab/scores.json` (the newest 5000), beside the predictions.
+- Kept in `~/.local/share/optlab/scores.json` (the newest 5000).
 
 ## Pickier signals
 

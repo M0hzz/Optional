@@ -9,8 +9,6 @@
     GET /api/earnings?symbols=A,B    the next earnings report within two weeks (Nasdaq's calendar)
     GET /api/scan/{symbol}           one side's contracts across every expiration up to ?max_dte (the scanner)
     GET /api/source                  where option quotes come from, and any problem with the Tastytrade login
-    GET /api/predictions             the prediction center's calls and results (PUT .../{symbol}/{slot} to make a
-                                     call before its slot starts; PUT .../{symbol}/{slot}/result once it's over)
     GET /api/vol/{symbol}            are options cheap or expensive: IV against realised volatility, and the priced
                                      earnings move against past reports (each reading saved and graded)
     GET /api/context/{symbol}        past earnings dates and the SCORES signals saved for a ticker (timelapse markers)
@@ -41,7 +39,6 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import market
-from .. import predictions as pred
 from .. import scores as scores_mod
 from .. import voledge
 from .. import candles as candles_mod
@@ -80,7 +77,7 @@ def host_ok(host: str, allowed: list[str]) -> bool:
 def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetch_quote=market.fetch_quote,
                fetch_quotes=market.fetch_quotes, fetch_earnings_day=market.fetch_earnings_day,
                fetch_past_earnings=market.fetch_past_earnings, chain_ttl: float = 15, bars_ttl: float = 600, quote_ttl: float = 2,
-               allowed_hosts: list[str] | None = None, tasty=None, predictions_path: Path | None = None,
+               allowed_hosts: list[str] | None = None, tasty=None,
                scores_path: Path | None = None, edges_path: Path | None = None, grade_every: float = 0,
                candles_path: Path | None = None, collect_every: float = 0) -> FastAPI:
     """`tasty`: a tasty.Tasty client for live option chains, "auto" to log in with the saved Tastytrade setup if
@@ -303,42 +300,6 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
                 if sym in want and sym not in out:
                     out[sym] = {"date": d.isoformat(), "when": when}
         return {"earnings": out, "loading": earn["loading"], "days": len(known), "through": days[-1].isoformat()}
-
-    store = pred.Store(predictions_path or pred.default_path())
-
-    @app.get("/api/predictions")
-    def predictions_all():
-        return store.all()
-
-    @app.put("/api/predictions/{symbol}/{slot}")
-    def predictions_set(symbol: str, slot: str, body: dict = Body(...)):
-        try:
-            entry = store.set_call(symbol, slot, body.get("call"), body.get("note", ""))
-        except pred.SlotError as exc:
-            return JSONResponse({"error": str(exc)}, 409)
-        return {"entry": entry}
-
-    @app.put("/api/predictions/{symbol}")
-    def predictions_batch(symbol: str, body: dict = Body(...)):
-        try:
-            return store.apply(symbol, body.get("changes"))
-        except pred.SlotError as exc:
-            return JSONResponse({"error": str(exc)}, 409)
-
-    @app.put("/api/predictions/{symbol}/drawing/{week}")
-    def predictions_drawing(symbol: str, week: str, body: dict = Body(...)):
-        try:
-            return {"drawing": store.set_drawing(symbol, week, body.get("points"))}
-        except pred.SlotError as exc:
-            return JSONResponse({"error": str(exc)}, 409)
-
-    @app.put("/api/predictions/{symbol}/{slot}/result")
-    def predictions_result(symbol: str, slot: str, body: dict = Body(...)):
-        try:
-            entry = store.set_result(symbol, slot, body)
-        except pred.SlotError as exc:
-            return JSONResponse({"error": str(exc)}, 409)
-        return {"entry": entry}
 
     # The signal scorecard (scores.py): the page saves each signal as it happens; the server grades them on the
     # same cached bars the charts use, so grading adds little traffic of its own.
