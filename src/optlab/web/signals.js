@@ -9,7 +9,7 @@
 //   ALERTS  a toast on whatever page is open, an unread count on the SIGNALS tab, and optionally a browser
 //           notification.
 //
-// Symbols come from the open tabs, and optionally from the home page's watched and chained symbols. The board
+// Symbols come from the open tabs, and optionally from the market monitor's watched symbols. The board
 // refreshes with the rest of the page (every 15 s while it's open): intraday lines every refresh, daily and weekly
 // every 10 minutes with today's price folded into the last bar. Colours seen when the page was last open are saved,
 // so changes that happened while it was closed are logged when it opens again, marked as found on return.

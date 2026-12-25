@@ -1,4 +1,4 @@
-// The OMNI-CONSOLE tab: every ticker you have open (tabs and the home monitor) on six timeframes at once, every
+// The OMNI-CONSOLE tab: every ticker you have open (tabs and the market monitor) on six timeframes at once, every
 // structure behaviour graded by what it has been worth (omni.js), one read per ticker, and alerts on whatever page is
 // open. It runs in the background from page load: each timeframe is re-read after its candles can have changed, all
 // tickers are swept together, and a new behaviour on a just-closed candle pops up if it is loud enough.
@@ -190,7 +190,7 @@ export function createOmni(app) {
 
   function renderMatrix() {
     const box = $("om-matrix"), syms = app.symbols();
-    if (!syms.length) { box.replaceChildren(el("p", "hint", "No tickers yet: open a ticker tab or add one to the home monitor, and the console watches it.")); return; }
+    if (!syms.length) { box.replaceChildren(el("p", "hint", "No tickers yet: open a ticker tab or add one to the market monitor below, and the console watches it.")); return; }
     const t = el("table", "om-mx");
     const hr = el("tr");
     for (const h of ["TICKER", "READ", ...O.TFS.map((tf) => O.TF_LABEL[tf]), "STRONGEST IN PLAY"]) hr.append(el("th", "", h));

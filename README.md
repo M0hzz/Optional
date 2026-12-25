@@ -43,9 +43,9 @@ Pick a call or put straight from the live option chain, then pull levers and pla
    bars turn too. Each new level event goes in the alert log (filter LEVELS) and pops a toast.
 5. **Hit a what-if:** resistance breaks, rejected at resistance, support breaks, bounce off support, volume spike up or down, chop, IV crush. Press PLAY to watch one roll of it, or REROLL for another. The band shows where 8 of 10 rolls land, and the odds show how 300 rolls of that scenario end.
 
-**Timeframes:** each tab's chart can run on 1-minute, 5-minute, 15-minute, 30-minute, 1-hour, daily or weekly candles. Indicators, the trend read and the support and resistance levels follow the timeframe, and on an intraday one a scenario plays out over hours. The home page has the same choice, so every watched symbol, chain and position can show its weekly or intraday trend.
+**Timeframes:** each tab's chart can run on 1-minute, 5-minute, 15-minute, 30-minute, 1-hour, daily or weekly candles. Indicators, the trend read and the support and resistance levels follow the timeframe, and on an intraday one a scenario plays out over hours. The market monitor has the same choice, so every watched symbol can show its weekly or intraday trend.
 
-**Volume:** every ticker shows VOL 1.8× in its tab header, on the home monitor and in the dock: today's volume against
+**Volume:** every ticker shows VOL 1.8× in its tab header, on the market monitor and in the dock: today's volume against
 what that stock normally trades by this time of day (the median of its last 10 sessions at each 5-minute slot, so a busy
 open doesn't read as heavy and a quiet lunch doesn't read as dead). QUIET under 0.7×, NORMAL to 1.3×, BUSY to 2×, HEAVY
 above. "15m 3.1× ▲" is the last 15 minutes against the same 15 minutes on other days, and which way the price went. The
@@ -65,7 +65,7 @@ until 2 days before expiry; fees per contract if your broker charges them). The 
 a verdict and a chance of hitting your target before your exit, and the card on top names the best one with GO or WAIT
 and the checks behind it. Once you've bought (I BOUGHT IT), the position shows one word: HOLD, TAKE PROFIT at your
 target, CUT at your stop (or before earnings on a swing), or TIME'S UP. When you sell, type your fill and press RECORD
-SALE: HOME keeps YOUR TRADES (win rate, average win and loss, how often you hit +$50).
+SALE to record it and close the position.
 
 Why these rules, from recent research on retail option traders:
 - Spreads on cheap short-dated options average about 12%, and costs, not bad direction calls, were most of what retail
@@ -81,7 +81,7 @@ Why these rules, from recent research on retail option traders:
 The chance figures assume a random walk at the option's own implied volatility, so they are a fair-odds yardstick,
 not a prediction.
 
-**Signals:** the SIGNALS tab is a board with one block per ticker (from your open tabs, and optionally the home page's monitor and chains), one line per timeframe (1 min to week), and one square per indicator: VWAP (close above or below the 20-bar moving VWAP), EMA 9 (close above or below it), S-VWAP (intraday: close above or below the regular-session VWAP, which starts
+**Signals:** the SIGNALS tab is a board with one block per ticker (from your open tabs, and optionally the market monitor), one line per timeframe (1 min to week), and one square per indicator: VWAP (close above or below the 20-bar moving VWAP), EMA 9 (close above or below it), S-VWAP (intraday: close above or below the regular-session VWAP, which starts
 again at each 09:30 open, full colour at its 1-standard-deviation band, marked ±1σ / ±2σ beyond the bands) and VOL.
 Tab charts on intraday timeframes draw the session VWAP with its 1σ and 2σ bands (the S-VWAP toggle).
 RVOL (intraday) is the time-of-day cumulative RVOL: the session's volume since 09:30 against the average of the previous
@@ -105,7 +105,7 @@ GAP FILLED. ▲ means it points up, ▼ down; each carries its volume against th
 id: a level that drifts as new touches are added stays the same level, and the same behaviour at the same place
 repeats only after 6 candles. A pattern over several candles (failed break, break and hold, retest, back in value) is
 judged against the place as it stood when the pattern started, not as it has moved since. The board's STRUCTURE
-column, the tab's STRUCTURE card, the home monitor cards, the timelapse's STRUCTURE block, AFTER A CHANGE, the replay
+column, the tab's STRUCTURE card, the market monitor cards, the timelapse's STRUCTURE block, AFTER A CHANGE, the replay
 and the alert log all show the same reading, and each new behaviour is logged and scored like a colour change. The old
 S&D ZONE, BIAS and FRVP squares are gone, and TREND no longer counts the zone balance or the value area. `tests/structure.test.mjs` checks that a behaviour never uses a later candle.
 
@@ -183,10 +183,10 @@ days every 4 hours, so there are no holes on days the page isn't open. The timel
 days of 1-minute candles, 90 of 5-minute, 6 months of 15-minute, a year of 30-minute, two of hourly); everything else
 still uses Yahoo's window. `GET /api/candles` shows what's saved. Kept for 4 months (1-minute) to 5 years (hourly).
 
-**1-minute bars** are a timeframe everywhere the others are (tab charts, the home monitor, the signal board, the
+**1-minute bars** are a timeframe everywhere the others are (tab charts, the market monitor, the signal board, the
 timelapse), covering the last 5 trading days.
 
-**Home page:** the HOME tab shows every position at once (live P&L, and the simulated P&L from whatever you set on its tab), a market monitor for symbols you watch whether or not you hold them (trend health from the board's indicators, nearest support and resistance), and chains: an anchor symbol with the symbols you link to it, compared by how tightly they move together, who is leading, and where they diverge. On every tab, a dock pinned to the bottom shows the watched symbols; ones linked to the tab's ticker come first.
+**Market monitor:** on the OMNI-CONSOLE page, cards for the symbols you watch whether or not you hold them (trend health from VWAP, session VWAP and EMA 9, volume, structure, nearest support and resistance). The page opens there. On every other page, a dock pinned to the bottom shows the same symbols; tap one to see how it relates to the open tab's ticker.
 
 Your pick is remembered in the browser, and its live P&L refreshes every 15 seconds. Nothing places a trade.
 
@@ -202,7 +202,7 @@ Over Tailscale it's the same address as before, `https://<computer>.<tailnet>.ts
 
 ## OMNI-CONSOLE: every behaviour, every ticker, graded
 
-The OMNI-CONSOLE tab watches every ticker in your tabs and on the home monitor, on 1 min, 5 min, 15 min, 30 min,
+The OMNI-CONSOLE tab watches every ticker in your tabs and on the market monitor (which sits on the same page), on 1 min, 5 min, 15 min, 30 min,
 1 hour and daily candles at once, from the moment the page loads (whatever page you're on). Each structure behaviour is
 graded by what it has actually been worth in the structure backtest:
 
@@ -409,7 +409,7 @@ is a good way to make the trade.
 
 ## Live and delayed
 
-Stock prices are live everywhere: tab headers, the home page, the dock, the signal board and the trend on every
+Stock prices are live everywhere: tab headers, the market monitor, the dock, the signal board and the trend on every
 timeframe, refreshed every 3 seconds in one batch request. Option quotes come from CBOE 15 minutes late. A position's
 WORTH NOW and LIVE P&L are therefore a live estimate: the delayed option price moved by what the stock's move since
 then is worth at that option's own implied volatility. The delayed quote is shown underneath. The estimate is off
@@ -417,7 +417,7 @@ mainly when volatility itself jumps (news, a sudden spike) inside those 15 minut
 
 ## Staying up to date
 
-While the page is open, prices, P&L, charts and the home page refresh every 15 seconds, and straight away when you
+While the page is open, prices, P&L, charts and the market monitor refresh every 15 seconds, and straight away when you
 come back to the page. The header shows when the last refresh happened; it turns amber if updates stop arriving.
 
 To have new versions install themselves, run this once on the computer that runs optlab:

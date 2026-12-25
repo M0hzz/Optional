@@ -1,11 +1,9 @@
-// The home page and the monitor dock.
+// The market monitor (on the OMNI-CONSOLE page) and the monitor dock.
 //
-//   POSITIONS   every tab that holds a contract: live P&L, the simulated P&L from whatever its levers and scenario
-//               are set to, the underlying's trend and where its price sits between support and resistance.
 //   MONITOR     symbols watched whether or not you hold anything on them: trend health, RVOL, structure, nearest levels.
-//   CHAINS      an anchor symbol and the symbols linked to it, compared day by day (see rel.js).
-//   DOCK        the same watched symbols as a strip pinned to the bottom of every tab; symbols linked to the
-//               tab's own ticker come first, with how they relate to it.
+//               The watch list is also what the console and the signal board read, with your tabs' tickers.
+//   DOCK        the same watched symbols as a strip pinned to the bottom of every other page; a symbol's card shows
+//               how it relates to the open tab's ticker (see rel.js).
 //
 // Quotes for the monitor come from a light route (no option chain), refreshed with every poll.
 import * as B from "./board.js";
@@ -20,20 +18,26 @@ const clean = (s) => String(s || "").trim().toUpperCase().replace(/[-/ ]/g, ".")
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 export function createHome(app) {
-  const { $, api, money, signed, pct, tone } = app;
-  let cfg = { watch: ["SPY", "QQQ", "NVDA"], chains: [{ anchor: "NVDA", links: ["QQQ", "SPY"] }], range: "6M", tf: "1d", dock: true };
+  const { $, api, money, pct, tone } = app;
+  let cfg = { watch: ["SPY", "QQQ", "NVDA"], range: "6M", tf: "1d", dock: true };
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "null");
     if (saved && Array.isArray(saved.watch)) cfg = { ...cfg, ...saved };
     if (!LV.TF_RANGES[cfg.tf]) cfg.tf = "1d";
+    // the home page's chains are gone: their tickers join the watch list, so nothing watched disappears
+    if (Array.isArray(cfg.chains)) {
+      for (const s of cfg.chains.flatMap((c) => [c.anchor, ...(c.links || [])]).map(clean))
+        if (s && !cfg.watch.includes(s) && cfg.watch.length < MAX_SYMBOLS) cfg.watch.push(s);
+      delete cfg.chains;
+      localStorage.setItem(KEY, JSON.stringify(cfg));
+    }
   } catch { /* defaults */ }
   const data = new Map();          // sym -> {quote, bars, barsAt, read, lv, err}
   let openCard = null;             // the dock symbol whose detail card is open
 
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* private window */ } };
-  // everything whose trend the home page shows: watched symbols, chain members and the positions' underlyings
-  const symbols = () => [...new Set([...cfg.watch, ...cfg.chains.flatMap((c) => [c.anchor, ...c.links]),
-                                     ...app.positions().map((p) => p.symbol)])].slice(0, MAX_SYMBOLS);
+  // everything the monitor tracks: watched symbols and the positions' underlyings
+  const symbols = () => [...new Set([...cfg.watch, ...app.positions().map((p) => p.symbol)])].slice(0, MAX_SYMBOLS);
   const unitWord = () => (cfg.tf === "1d" ? "days" : cfg.tf === "1w" ? "weeks" : "bars");
   const get = (sym) => { if (!data.has(sym)) data.set(sym, {}); return data.get(sym); };
 
@@ -131,52 +135,7 @@ export function createHome(app) {
 
   const chg = (v) => { const c = el("span", "chg", v == null ? "" : pct(v, 2)); tone(c, v || 0); return c; };
 
-  // ------------------------------------------------------------ home: positions
-  function renderPositions() {
-    const rows = app.positions();
-    const box = $("home-positions");
-    $("home-pos-empty").hidden = rows.length > 0;
-    let cost = 0, live = 0, sim = 0;
-    box.replaceChildren(...rows.map((p) => {
-      cost += p.cost; live += p.livePnl ?? 0; sim += p.simPnl ?? 0;
-      const card = el("button", `pos ${p.isCall ? "call" : "put"}`);
-      card.title = "Open this tab";
-      const head = el("div", "pos-head");
-      head.append(el("b", "pos-name", p.name), el("span", "pos-sub", `${p.expires} · ${p.qty} × ${money(p.entry)}`));
-      const nums = el("div", "pos-nums");
-      const a = el("div"); a.append(el("span", "k", "LIVE P&L"));
-      const av = el("span", "v", signed(p.livePnl, 0)); tone(av, p.livePnl || 0); a.append(av, el("span", "k2", pct(p.livePct, 1)));
-      const b = el("div"); b.append(el("span", "k", "SIMULATED"));
-      const bv = el("span", "v", signed(p.simPnl, 0)); tone(bv, p.simPnl || 0); b.append(bv, el("span", "k2", p.simNote));
-      const c = el("div"); c.append(el("span", "k", p.symbol), el("span", "v", money(p.spot)), chg(p.changePct));
-      nums.append(a, b, c);
-      const h = get(p.symbol);                      // the home page's timeframe, once its bars are in
-      const read = h.read ?? p.read, lv = h.lv ?? p.lv;
-      const tr = el("div", "pos-trend");
-      tr.append(trendChip(read), lights(read));
-      if (p.decision) {
-        const dw = el("div", `pos-decide ${p.decision.code}`);
-        dw.append(el("b", "", p.decision.word), el("span", "", p.decision.text));
-        head.after(dw);
-      }
-      card.append(head, nums, tr, rangeBar(p.spot, lv, [{ v: p.strike, cls: "strike", title: `strike ${p.strike}` }, { v: p.breakeven, cls: "be", title: `breakeven ${p.breakeven.toFixed(2)}` }]));
-      card.addEventListener("click", () => app.openTab(p.index));
-      return card;
-    }));
-    const t = $("home-totals");
-    t.hidden = rows.length === 0;
-    if (rows.length) {
-      t.replaceChildren();
-      for (const [label, v, isMoney] of [["POSITIONS", rows.length, false], ["AT RISK", cost, true], ["LIVE P&L", live, null], ["SIMULATED P&L", sim, null]]) {
-        const d = el("div", "tot"); d.append(el("span", "k", label));
-        const val = el("span", "v", isMoney === false ? String(v) : isMoney ? money(v, 0) : signed(v, 0));
-        if (isMoney === null) tone(val, v);
-        d.append(val); t.append(d);
-      }
-    }
-  }
-
-  // ------------------------------------------------------------ home: monitor
+  // ------------------------------------------------------------ the monitor
   function monitorCard(sym) {
     const d = get(sym), card = el("div", "mon");
     const head = el("div", "mon-head");
@@ -218,76 +177,15 @@ export function createHome(app) {
     for (const b of $("home-tfs").children) if (b.dataset.tf) b.setAttribute("aria-pressed", b.dataset.tf === cfg.tf);
   }
 
-  // ------------------------------------------------------------ home: chains
   const side = (sym) => { const d = get(sym); return { bars: d.bars || [], changePct: d.quote?.change_pct ?? null, verdict: d.read?.verdict.value }; };
-
-  function relationRow(anchor, link) {
-    const d = get(link), row = el("div", "rel");
-    const name = el("button", "mon-sym", link);
-    name.addEventListener("click", () => app.openSymbol(link));
-    row.append(name, el("span", "rel-px", d.price != null ? money(d.price) : "…"), chg(d.quote?.change_pct), trendChip(d.read));
-    const r = d.bars && get(anchor).bars ? R.relation(side(anchor), side(link), unitWord()) : null;
-    const U = unitWord().toUpperCase();
-    const cells = el("div", "rel-cells");
-    const cell = (k, v, title, cls = "") => { const c = el("div", `rel-cell ${cls}`); c.title = title; c.append(el("span", "k", k), el("span", "v", v)); cells.append(c); };
-    if (r) {
-      cell("MOVE TOGETHER", `${r.corr == null ? "—" : r.corr.toFixed(2)} ${R.corrWord(r.corr)}`, `Correlation of returns over the last 60 ${unitWord()}: 1 = together, 0 = unrelated, −1 = opposite`);
-      cell(`${anchor} PER 1%`, r.beta == null ? "—" : `${r.beta.toFixed(2)}%`, `How much ${anchor} moves when ${link} moves 1% (beta, 60 days)`);
-      cell(`5 ${U}`, r.s5 == null ? "—" : `${r.s5 >= 0 ? "+" : "−"}${Math.abs(r.s5).toFixed(1)} pts`, `${anchor}'s return over 5 ${unitWord()} minus ${link}'s`, r.s5 > 0 ? "up" : r.s5 < 0 ? "down" : "");
-      cell(`20 ${U}`, r.s20 == null ? "—" : `${r.s20 >= 0 ? "+" : "−"}${Math.abs(r.s20).toFixed(1)} pts`, `${anchor}'s return over 20 ${unitWord()} minus ${link}'s`, r.s20 > 0 ? "up" : r.s20 < 0 ? "down" : "");
-      cell("GAP TODAY", r.gap == null ? "—" : `${r.gap >= 0 ? "+" : "−"}${Math.abs(r.gap).toFixed(2)}%`, `${anchor}'s change today minus what ${link}'s move implies (beta × its change)`, Math.abs(r.gap ?? 0) >= 1.5 ? "hot" : "");
-    }
-    row.append(cells);
-    const read = el("div", "rel-read");
-    if (r) {
-      read.append(el("span", "", `${anchor} is ${r.lead} vs ${link}.`));
-      for (const f of r.flags) read.append(el("span", "flag", f));
-    } else read.append(el("span", "", d.err || "loading…"));
-    const x = el("button", "mon-x", "×");
-    x.setAttribute("aria-label", `Unlink ${link} from ${anchor}`);
-    x.addEventListener("click", () => { const c = cfg.chains.find((q) => q.anchor === anchor); c.links = c.links.filter((s) => s !== link); save(); render(); });
-    row.append(read, x);
-    return row;
-  }
-
-  function renderChains() {
-    if ($("home-chains").contains(document.activeElement)) return;     // don't wipe what's being typed in a LINK box
-    $("home-chains").replaceChildren(...cfg.chains.map((c) => {
-      const d = get(c.anchor), card = el("div", "chain");
-      const head = el("div", "chain-head");
-      const name = el("button", "mon-sym big", c.anchor);
-      name.addEventListener("click", () => app.openSymbol(c.anchor));
-      const del = el("button", "tg", "REMOVE CHAIN");
-      del.addEventListener("click", () => { cfg.chains = cfg.chains.filter((q) => q !== c); save(); render(); });
-      head.append(el("span", "k", "ANCHOR"), name, el("span", "mon-px", d.price != null ? money(d.price) : "…"), chg(d.quote?.change_pct), trendChip(d.read), lights(d.read), del);
-      card.append(head, ...c.links.map((l) => relationRow(c.anchor, l)));
-      const form = el("form", "chain-add");
-      const input = el("input"); input.placeholder = "LINK A SYMBOL"; input.maxLength = 8; input.setAttribute("aria-label", `Link a symbol to ${c.anchor}`);
-      const btn = el("button", "tg", "+ LINK"); btn.type = "submit";
-      form.append(input, btn);
-      form.addEventListener("submit", (e) => {
-        e.preventDefault();
-        const s = clean(input.value);
-        if (s && s !== c.anchor && !c.links.includes(s) && symbols().length < MAX_SYMBOLS) { c.links.push(s); save(); refresh(); }
-        input.value = "";
-      });
-      card.append(form);
-      return card;
-    }));
-    $("home-chain-empty").hidden = cfg.chains.length > 0;
-  }
 
   // ------------------------------------------------------------ the dock (on every tab)
   function renderDock() {
     const dock = $("dock"), cur = app.currentSymbol();
-    dock.hidden = !$("home").hidden;                 // the home page already shows all of it
+    dock.hidden = !$("omni").hidden;                 // the console page already shows the monitor
     dock.classList.toggle("closed", !cfg.dock);
     $("dock-toggle").textContent = cfg.dock ? "MONITOR ▾" : "MONITOR ▴";
     const linked = new Set();
-    for (const c of cfg.chains) {
-      if (c.anchor === cur) c.links.forEach((l) => linked.add(l));
-      else if (c.links.includes(cur)) linked.add(c.anchor);
-    }
     const order = [...linked, ...symbols().filter((s) => !linked.has(s) && s !== cur)];
     const curSide = cur ? app.currentSide() : null;
     $("dock-chips").replaceChildren(...order.map((sym) => {
@@ -330,40 +228,11 @@ export function createHome(app) {
     }
   }
 
-  // Recorded sales: how the rules are working out.
-  function renderRecord() {
-    const rec = app.record(), box = $("home-record");
-    if (!rec.length) { box.replaceChildren(el("p", "hint", "No sales recorded yet. When you sell, type your fill on the position and press RECORD SALE.")); return; }
-    const wins = rec.filter((x) => x.net > 0), losses = rec.filter((x) => x.net <= 0);
-    const avg = (a) => (a.length ? a.reduce((s, x) => s + x.net, 0) / a.length : null);
-    const total = rec.reduce((s, x) => s + x.net, 0), hit = rec.filter((x) => x.net >= 50).length;
-    const stats = el("div", "totals");
-    for (const [k, v, cls] of [["TRADES", String(rec.length)], ["WIN RATE", `${Math.round(100 * wins.length / rec.length)}%`],
-                               ["AVG WIN", avg(wins) == null ? "—" : signed(avg(wins), 0), "up"], ["AVG LOSS", avg(losses) == null ? "—" : signed(avg(losses), 0), "down"],
-                               ["+$50 OR MORE", `${hit} of ${rec.length}`], ["NET", signed(total, 0), total >= 0 ? "up" : "down"]]) {
-      const d = el("div", "tot"); d.append(el("span", "k", k)); const s = el("span", `v ${cls || ""}`, v); d.append(s); stats.append(d);
-    }
-    const list = el("div", "rec-list");
-    for (const x of rec.slice(0, 10)) {
-      const row = el("div", "rec-row");
-      const n = el("b", "", signed(x.net, 0)); tone(n, x.net);
-      row.append(el("span", "rec-t", new Date(x.at).toLocaleDateString([], { month: "short", day: "numeric" })), el("span", "", x.name),
-                 el("span", "rec-m", `${money(x.entry)} → ${money(x.exit)}`), n, el("span", "rec-w", x.word ? `said ${x.word}` : ""));
-      list.append(row);
-    }
-    const clear = el("button", "tg", "CLEAR RECORD");
-    clear.addEventListener("click", () => { if (confirm("Clear every recorded trade?")) { app.clearRecord(); render(); } });
-    box.replaceChildren(stats, list, clear);
-  }
-
   function render() {
     renderDock();
     document.body.classList.toggle("has-dock", !$("dock").hidden);
-    if ($("home").hidden) return;
-    renderPositions();
-    renderRecord();
+    if ($("omni").hidden) return;
     renderMonitor();
-    renderChains();
   }
 
   // ------------------------------------------------------------ wiring
@@ -374,16 +243,6 @@ export function createHome(app) {
       if (s && !cfg.watch.includes(s) && symbols().length < MAX_SYMBOLS) cfg.watch.push(s);
     }
     $("home-watch-input").value = "";
-    save(); refresh();
-  });
-  $("home-chain-add").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const a = clean($("home-chain-anchor").value);
-    const links = [...new Set($("home-chain-links").value.split(/[ ,]+/).map(clean).filter((s) => s && s !== a))];
-    if (!a || !links.length) return;
-    const have = cfg.chains.find((c) => c.anchor === a);
-    if (have) have.links = [...new Set([...have.links, ...links])]; else cfg.chains.push({ anchor: a, links });
-    $("home-chain-anchor").value = $("home-chain-links").value = "";
     save(); refresh();
   });
   for (const b of $("home-tfs").children) {

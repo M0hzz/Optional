@@ -55,7 +55,7 @@ let tabs = [];
 let st = null;                 // the tab on screen
 let playing = null;            // the animation frame of PLAY (one at a time)
 let pollTimer = null;
-let view = "tab";              // "home" (the overview of everything) or "tab" (one simulation)
+let view = "omni";             // "omni" (the console and market monitor), "signals", or "tab" (one simulation)
 let home = null;
 // GO / HOLD / CUT: your default rules (each position keeps the rules it was bought with), the record of trades you
 // closed, and the earnings calendar.
@@ -107,7 +107,7 @@ function newTab(from = {}) {
 function saveTabs() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      active: view === "home" ? -1 : view === "signals" ? -2 : view === "omni" ? -5 : tabs.indexOf(st), tabs: tabs.map((t) => Object.fromEntries(KEEP.map((k) => [k, t[k]]))),
+      active: view === "signals" ? -2 : view === "omni" ? -5 : tabs.indexOf(st), tabs: tabs.map((t) => Object.fromEntries(KEEP.map((k) => [k, t[k]]))),
     }));
   } catch { /* a private window: tabs just aren't remembered */ }
 }
@@ -170,16 +170,6 @@ function showOmni() {
   home.render();
 }
 
-function showHome() {
-  stopPlay();
-  view = "home";
-  saveTabs();
-  say("");
-  renderTabs();
-  renderTab();
-  home.render();
-}
-
 // Open the tab for a symbol (the monitor and the dock call this), making one if there is none.
 function openSymbol(sym) {
   const i = tabs.findIndex((t) => t.sym === sym);
@@ -194,7 +184,7 @@ function openSymbol(sym) {
   loadSymbol(st, sym, false);
 }
 
-// What the home page shows for each tab that holds a contract.
+// Each tab that holds a contract (the monitor watches their underlyings).
 function positions() {
   return tabs.map((t, index) => ({ t, index })).filter(({ t }) => t.pick && t.contract).map(({ t, index }) => {
     const c = t.contract, p = t.pick, L = t.lever, row = t.row;
@@ -224,8 +214,6 @@ const shortName = (t) => {
 
 function renderTabs() {
   const box = $("tabs");
-  $("tab-home").classList.toggle("on", view === "home");
-  $("tab-home").setAttribute("aria-selected", view === "home");
   $("tab-signals").classList.toggle("on", view === "signals");
   $("tab-signals").setAttribute("aria-selected", view === "signals");
   $("tab-omni").classList.toggle("on", view === "omni");
@@ -356,7 +344,7 @@ async function loadExp(t, date, render = true) {
 
 // Every 15 s: refresh each tab's quote (the server shares one fetch per ticker), so every tab's live P&L moves.
 // Every 15 s while the page is visible: refresh each tab's quote (the server shares one fetch per ticker), so every
-// tab's live P&L moves, then the home page. Coming back to the page refreshes at once.
+// tab's live P&L moves, then the market monitor. Coming back to the page refreshes at once.
 let lastPoll = 0, polling = false, pollFailed = false;
 async function pollNow() {
   if (polling) return;
@@ -528,7 +516,7 @@ function volChip(sym, small = false) {
 }
 
 // The fast loop: live stock quotes for every ticker on every page, in one request. Tab headers, the options'
-// live estimates, the home page, the dock and the signal board all move with it.
+// live estimates, the market monitor, the dock and the signal board all move with it.
 async function livePoll() {
   if (liveBusy || document.hidden) return;
   const syms = [...new Set([...tabs.filter((t) => t.sym).map((t) => t.sym), ...home.symbols(), ...signals.symbols()])];
@@ -593,7 +581,7 @@ function renderFresh() {
   const late = ago > 15 || !navigator.onLine;
   el.textContent = !navigator.onLine ? "OFFLINE" : `LIVE · ${ago < 60 ? ago + "s" : Math.floor(ago / 60) + "m"} AGO`;
   el.classList.toggle("late", late || liveFailed || pollFailed);
-  el.title = `Stock prices, trends, the home page and signals refresh every ${LIVE_MS / 1000} s; option quotes and candles every `
+  el.title = `Stock prices, trends, the market monitor and signals refresh every ${LIVE_MS / 1000} s; option quotes and candles every `
     + `${POLL_MS / 1000} s (option quotes ${optLive() ? "live from Tastytrade" : "are 15 minutes old at the source"}).${liveFailed || pollFailed ? " The last refresh missed some data; it retries." : ""}`;
 }
 
@@ -682,7 +670,6 @@ function clearPick(t) {
 
 // ---------------------------------------------------------------- rendering the tab on screen
 function renderTab() {
-  $("home").hidden = view !== "home";
   $("signals").hidden = view !== "signals";
   renderSigSub();
   $("omni").hidden = view !== "omni";
@@ -1476,7 +1463,7 @@ function wire() {
     const v = $("sym").value.trim();
     if (!v) return;
     stopPlay();
-    if (view === "home") {                       // from the home page a ticker opens in its own tab
+    if (view !== "tab") {                        // from the console or signals a ticker opens in its own tab
       let j = tabs.findIndex((t) => !t.sym);
       if (j < 0 && tabs.length < MAX_TABS) { tabs.push(newTab()); j = tabs.length - 1; }
       if (j < 0) return say(`Up to ${MAX_TABS} tabs. Close one first.`, true);
@@ -1512,7 +1499,6 @@ function wire() {
     say(`Recorded: ${signed(net, 0)} net.`);
     stopPlay(); clearPick(st); saveTabs(); renderTabs(); renderTab(); home.render();
   });
-  $("tab-home").addEventListener("click", showHome);
   $("tab-signals").addEventListener("click", showSignals);
   $("tab-omni").addEventListener("click", showOmni);
   $("sig-sub-board").addEventListener("click", () => setSigSub("board"));
@@ -1658,7 +1644,7 @@ function restore() {
   });
   if (!tabs.length) tabs.push(newTab());
   st = tabs[Math.min(Math.max(saved?.active ?? 0, 0), tabs.length - 1)];
-  view = saved ? ({ "-1": "home", "-2": "signals", "-3": "home", "-4": "home", "-5": "omni" }[saved.active] || "tab") : "home";      // a first visit starts on the home page
+  view = saved ? ({ "-1": "omni", "-2": "signals", "-3": "omni", "-4": "omni", "-5": "omni" }[saved.active] || "tab") : "omni";      // a first visit starts on the console
   for (const t of tabs) if (t.sym) t.loading = true;
   renderTabs();
   renderTab();
@@ -1668,8 +1654,7 @@ function restore() {
 
 wire();
 home = createHome({
-  $, api, money, signed, pct, tone, positions, openTab: switchTo, openSymbol, record: () => record, volChip, volRead,
-  clearRecord: () => { record = []; writeJSON(RECORD_KEY, record); },
+  $, api, money, pct, tone, positions, openSymbol, volChip, volRead, clock: () => DC.marketClock(),
   currentSymbol: () => (view === "tab" ? st.sym : null),
   currentSide: () => ({ bars: st.bars, changePct: st.summary?.change_pct ?? null,
                         verdict: readBoard(barsNow(st))?.verdict.value }),

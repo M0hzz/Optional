@@ -254,7 +254,7 @@ export function boardAt(bars, cb, i) {
 
 export const boardScores = (bars) => boardAt(bars, computeBoard(bars), bars.length - 1);
 
-// ---------------------------------------------------------------- the tab's TREND cards, the home page's lights
+// ---------------------------------------------------------------- the tab's TREND cards, the market monitor's lights
 // The board at the last bar as cards: {key: {tone, value, text}} (tone up / down / flat; RVOL hot / cold / flat),
 // plus `verdict` (UPTREND when TREND.need or more of TREND.votes are green and outnumber the red ones, DOWNTREND the
 // other way, else MIXED) and `short` (EMA 9's tone, for the rules that ask about the short term).
