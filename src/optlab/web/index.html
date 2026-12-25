@@ -42,33 +42,30 @@
   <main>
     <div id="omni" class="home" hidden>
       <section class="panel">
-        <h2><span class="step">&#9673;</span> OMNI-CONSOLE <span class="tag">EVERY BEHAVIOUR · EVERY TICKER · GRADED BY WHAT IT HAS BEEN WORTH</span></h2>
+        <h2><span class="step">&#9673;</span> OMNI-CONSOLE <span class="tag">EVERY TICKER · EVERY BEHAVIOUR · GRADED BY WHAT IT HAS BEEN WORTH</span></h2>
         <div class="om-bar" id="om-bar"></div>
-        <div class="om-matrix" id="om-matrix"></div>
-        <p class="hint">Each row is a ticker from your tabs and the market monitor below; each cell, the strongest behaviour still in play on that timeframe
-          (PROVEN first, then AGAINST, LEANS, UNPROVEN; +N more; hover for the full story). READ adds up the graded ones: PROVEN counts its edge, LEANS half, AGAINST counts the other way, UNPROVEN nothing.
-          Click a row to show only that ticker below; click the name to open it.</p>
-      </section>
-      <section class="panel">
-        <h2><span class="step">&#9673;</span> MARKET MONITOR
-          <span class="toggles" id="home-ranges" role="group" aria-label="How far back levels are found">
-            <span class="k">LEVELS FROM</span>
-          </span></h2>
-        <div class="toggles tf-row" id="home-tfs" role="group" aria-label="Timeframe for the monitor's trends and levels">
-          <span class="k">TREND ON</span>
-          <button class="tg" data-tf="1m">1 MIN</button><button class="tg" data-tf="5m">5 MIN</button><button class="tg" data-tf="15m">15 MIN</button><button class="tg" data-tf="1h">1 HOUR</button>
-          <button class="tg" data-tf="1d">DAILY</button><button class="tg" data-tf="1w">WEEKLY</button>
+        <div class="om-views">
+          <div id="om-view"></div>
+          <span class="toggles" id="home-ranges" role="group" aria-label="How far back levels are found"><span class="k">LEVELS FROM</span></span>
+          <div class="toggles tf-row" id="home-tfs" role="group" aria-label="Timeframe for the cards' trend and levels">
+            <span class="k">TREND ON</span>
+            <button class="tg" data-tf="1m">1 MIN</button><button class="tg" data-tf="5m">5 MIN</button><button class="tg" data-tf="15m">15 MIN</button><button class="tg" data-tf="1h">1 HOUR</button>
+            <button class="tg" data-tf="1d">DAILY</button><button class="tg" data-tf="1w">WEEKLY</button>
+          </div>
         </div>
         <div class="mon-grid" id="home-monitor"></div>
+        <div class="om-matrix" id="om-matrix" hidden></div>
         <form class="inline-form" id="home-watch-add" autocomplete="off">
           <input id="home-watch-input" placeholder="ADD SYMBOLS: SPY, NASDAQ, NVDA" aria-label="Symbols to watch" spellcheck="false">
           <button class="btn" type="submit">+ WATCH</button>
         </form>
-        <p class="hint">Watched whether or not you hold anything on them; the console above reads these and your tabs' tickers.
-          V SV E9 = VWAP, session VWAP and EMA 9 (green: price above, red: below); the trend needs all three to agree. The bar shows the
-          price between its nearest support and resistance; a level within 1% lights up. Indexes work too: SPX, NDX, NASDAQ, DJI, VIX.</p>
+        <p class="hint">One list: the symbols you watch, your positions and your open tabs (TAB / POSITION marks those you remove by closing them),
+          strongest read first. Each card: price, trend (V SV E9 = VWAP, session VWAP and EMA 9; the trend needs all three to agree), volume,
+          structure, then the console: READ (PROVEN counts its edge, LEANS half, AGAINST the other way, UNPROVEN nothing), the strongest behaviour
+          in play on each timeframe (hover for the story), the strongest graded one, and the bar between the nearest support and resistance with
+          ROOM TO RUN: whether the expected move fits before that level. A card glows NEW after an alert until you point at it; click a card to show
+          only that ticker in the feed, click its name to open it. Indexes work too: SPX, NDX, NASDAQ, DJI, VIX.</p>
       </section>
-
       <section class="panel">
         <h2><span class="step">&#9673;</span> BEHAVIOUR FEED <span class="tag">NEWEST FIRST</span></h2>
         <div id="om-feed"></div>

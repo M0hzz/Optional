@@ -186,7 +186,7 @@ still uses Yahoo's window. `GET /api/candles` shows what's saved. Kept for 4 mon
 **1-minute bars** are a timeframe everywhere the others are (tab charts, the market monitor, the signal board, the
 timelapse), covering the last 5 trading days.
 
-**Market monitor:** on the OMNI-CONSOLE page, cards for the symbols you watch whether or not you hold them (trend health from VWAP, session VWAP and EMA 9, volume, structure, nearest support and resistance). The page opens there. On every other page, a dock pinned to the bottom shows the same symbols; tap one to see how it relates to the open tab's ticker.
+**Market monitor:** on the OMNI-CONSOLE page (merged with the console's cards), cards for the symbols you watch whether or not you hold them (trend health from VWAP, session VWAP and EMA 9, volume, structure, nearest support and resistance). The page opens there. On every other page, a dock pinned to the bottom shows the same symbols; tap one to see how it relates to the open tab's ticker.
 
 Your pick is remembered in the browser, and its live P&L refreshes every 15 seconds. Nothing places a trade.
 
@@ -215,6 +215,14 @@ graded by what it has actually been worth in the structure backtest:
 **Impact** is the measured edge (ATRs over the next 6 candles of that timeframe) times today's ATR: a typical extra
 move per share, not a promise. **READ** adds up each ticker's graded behaviours still in play: BACKED UP/DOWN when a
 PROVEN one leads, LEANS when only LEANS ones do, MIXED when they disagree, UNPROVEN ONLY or QUIET.
+
+**Cards:** the console and the market monitor are one list (watched symbols, positions, open tabs), one card per
+ticker, strongest read first: price, trend, volume and structure from the monitor; the READ, the strongest behaviour
+in play on each timeframe and the strongest graded one from the console; and under the support/resistance bar,
+**room to run**: whether the expected move (the impact in dollars) fits before the next level that way ("RUNS INTO R"
+when it doesn't). Room to run is a reality check, not part of the grade, and isn't backtested. A card glows NEW after a
+pop-up until you point at it; clicking a card shows only that ticker in the feed. **TABLE** switches to one compact
+row per ticker for long lists.
 
 Pop-ups (a toast, an optional tone and system notification, a count on the tab) fire for new behaviours on a candle
 that just closed: by default PROVEN and AGAINST only, which is a handful a day; **+ LEANS** or **EVERYTHING** for more.

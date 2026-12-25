@@ -115,3 +115,18 @@ test("omni.js stays pure: no page, storage or network", () => {
   const src = readFileSync(new URL("../src/optlab/web/omni.js", import.meta.url), "utf8");
   for (const bad of ["document", "window", "localStorage", "fetch("]) assert.ok(!src.includes(bad), bad);
 });
+
+test("room to run: blocked when the next level that way is closer than the expected move", () => {
+  const lv = { support: [{ price: 95 }], resistance: [{ price: 103 }] };
+  assert.deepEqual(O.room(1, 100, 4.89, lv), { kind: "blocked", side: "R", need: 4.89, level: 103, dist: 3 });
+  assert.equal(O.room(1, 100, 2, lv).kind, "room");
+  assert.equal(O.room(-1, 100, 6, lv).kind, "blocked", "down: support 5 away");
+  assert.equal(O.room(-1, 100, -2, lv).kind, "room", "the size of the move, whatever its sign");
+  assert.equal(O.room(1, 100, 2, { support: [], resistance: [] }).kind, "open");
+  assert.equal(O.room(1, 100, null, lv), null, "no impact, no check");
+});
+
+test("order: strongest read first either way, others keep their place", () => {
+  const reads = new Map([["A", { score: 0.1 }], ["B", { score: -0.5 }], ["C", { score: 0 }], ["D", { score: 0.3 }]]);
+  assert.deepEqual(O.order(["A", "B", "C", "D", "E"], reads), ["B", "D", "A", "C", "E"]);
+});

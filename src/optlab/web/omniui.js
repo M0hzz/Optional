@@ -25,10 +25,11 @@ const whenOf = (at, today) => {
 
 export function createOmni(app) {
   const { $ } = app;
-  const cfg = read(CFG_KEY, { floor: "proven", sound: true, notify: false, paused: false, all1m: false, tiers: ["proven", "against", "leans", "unproven"], only: null });
+  const cfg = read(CFG_KEY, { floor: "proven", sound: true, notify: false, paused: false, all1m: false, tiers: ["proven", "against", "leans", "unproven"], only: null, view: "cards" });
   const bars = new Map(), got = new Map(), cache = new Map(), seen = new Set();
   const log = readList(LOG_KEY).filter((a) => a && a.id && a.grade);          // alerts that popped up, kept across reloads
   for (const a of log) seen.add(a.id);
+  const fresh = new Map();         // sym -> loud alerts not looked at yet (the card glows)
   let current = [], reads = new Map(), swept = 0, sweepMs = 0, busy = false, first = true, unread = 0, errors = 0, audio = null;
 
   const save = () => write(CFG_KEY, cfg);
@@ -85,6 +86,7 @@ export function createOmni(app) {
     const loud = news.filter((a) => O.loud(a, cfg.floor));
     if (!loud.length) return;
     if (!app.onOmni()) unread += loud.length;
+    for (const a of loud) fresh.set(a.sym, (fresh.get(a.sym) || 0) + 1);
     badge();
     toast(loud);
     if (cfg.sound) beep(loud[0]);
@@ -154,6 +156,7 @@ export function createOmni(app) {
     renderBar();
     renderMatrix();
     renderFeed();
+    app.redrawCards?.();
   }
 
   function renderBar() {
@@ -188,7 +191,76 @@ export function createOmni(app) {
     save(); render();
   }
 
+  function renderView() {
+    const g = el("div", "toggles"); g.append(el("span", "k", "VIEW"));
+    for (const [v, t, tip] of [["cards", "CARDS", "One card per ticker: price, trend, volume, the console's read and room to run"],
+                               ["table", "TABLE", "One compact row per ticker, for long lists"]]) {
+      const b = el("button", "tg", t); b.title = tip; b.setAttribute("aria-pressed", cfg.view === v);
+      b.addEventListener("click", () => { cfg.view = v; save(); render(); });
+      g.append(b);
+    }
+    $("om-view").replaceChildren(g);
+    $("om-matrix").hidden = cfg.view !== "table";
+    $("home-monitor").hidden = cfg.view === "table";
+  }
+
+  // The strongest behaviours in play on each timeframe for one ticker: PROVEN first, then AGAINST, LEANS, UNPROVEN.
+  function byTf(s) {
+    const mine = current.filter((a) => a.sym === s && a.inPlay && (a.shown || cfg.all1m))
+      .sort((p, q) => O.TIERS.indexOf(p.grade.tier) - O.TIERS.indexOf(q.grade.tier) || Math.abs(q.grade.edge || 0) - Math.abs(p.grade.edge || 0) || q.at - p.at);
+    return O.TFS.map((tf) => ({ tf, here: mine.filter((x) => x.tf === tf) }));
+  }
+  const cellChip = (a) => {
+    const c = el("span", `om-c om-${a.grade.tier} ${a.dir > 0 ? "up" : "dn"}`, `${a.dir > 0 ? "▲" : "▼"} ${SHORT[a.kind] || a.kind}`);
+    return c;
+  };
+  const cellTip = (here) => here.slice(0, 4).map((x) => `${x.dir > 0 ? "▲" : "▼"} ${x.word} ${x.place} · ${x.age === 0 ? "last candle" : `${x.age} candles ago`}\n${impactLong(x)}`).join("\n\n");
+  const readClass = (r) => (!r ? "" : r.dir > 0 ? "up" : r.dir < 0 ? "dn" : r.state === "MIXED" ? "mix" : "quiet");
+  function roomLine(top, d) {
+    const rm = O.room(top.dir, d.price, top.impact, d.lv);
+    if (!rm) return null;
+    const what = rm.side === "R" ? "resistance" : "support";
+    if (rm.kind === "open") return el("div", "om-room open", `room: no ${what} that way on these levels`);
+    const p = el("div", `om-room ${rm.kind}`, rm.kind === "blocked"
+      ? `≈ $${rm.need.toFixed(2)} expected, ${rm.side} $${rm.dist.toFixed(2)} away: RUNS INTO ${rm.side}`
+      : `room: ${rm.side} $${rm.dist.toFixed(2)} away, ≈ $${rm.need.toFixed(2)} expected`);
+    p.title = `The next ${what} (${rm.level.toFixed(2)}, from the monitor's levels) against the measured typical move. A reality check, not part of the grade.`;
+    return p;
+  }
+
+  // The console's part of a market monitor card (home.js calls this for every card it draws).
+  function decorate(sym, d, card) {
+    const r = reads.get(sym), head = card.querySelector(".mon-head");
+    if (head) {
+      const rb = el("span", `om-rb om-read ${readClass(r)}`, r ? r.state : "…");
+      if (r?.parts.length) rb.title = r.parts.slice(0, 5).map((p) => `${p.d > 0 ? "▲" : "▼"} ${O.TF_LABEL[p.a.tf]} ${p.a.word} (${O.TIER_WORD[p.a.grade.tier]})`).join("\n");
+      head.insertBefore(rb, head.lastChild);
+      const n = fresh.get(sym);
+      if (n) { card.classList.add("om-new"); head.insertBefore(el("span", "om-newb", `NEW${n > 1 ? ` ${n}` : ""}`), rb); }
+    }
+    if (cfg.only === sym) card.classList.add("om-only");
+    const strip = el("div", "om-strip");
+    for (const { tf, here } of byTf(sym)) {
+      const c = el("span", "om-st");
+      c.append(el("small", "", tf === "1d" ? "D" : tf));
+      if (here[0]) { const k = cellChip(here[0]); k.title = cellTip(here); c.append(k); } else c.append(el("i", "", "·"));
+      strip.append(c);
+    }
+    const bar = card.querySelector(".rbar");
+    card.insertBefore(strip, bar);
+    const top = r?.parts[0]?.a;
+    if (top) {
+      const t = el("div", "om-cardtop");
+      t.append(tierChip(top.grade.tier), el("span", "", ` ${O.TF_LABEL[top.tf]} ${top.word.toLowerCase()} · ${impactShort(top)}`));
+      t.title = impactLong(top);
+      card.insertBefore(t, bar);
+      const rl = roomLine(top, d);
+      if (rl) card.append(rl);
+    }
+  }
+
   function renderMatrix() {
+    renderView();
     const box = $("om-matrix"), syms = app.symbols();
     if (!syms.length) { box.replaceChildren(el("p", "hint", "No tickers yet: open a ticker tab or add one to the market monitor below, and the console watches it.")); return; }
     const t = el("table", "om-mx");
@@ -196,20 +268,18 @@ export function createOmni(app) {
     for (const h of ["TICKER", "READ", ...O.TFS.map((tf) => O.TF_LABEL[tf]), "STRONGEST IN PLAY"]) hr.append(el("th", "", h));
     t.append(el("thead")); t.firstChild.append(hr);
     const body = el("tbody");
-    const order = [...syms].sort((a, b) => Math.abs(reads.get(b)?.score || 0) - Math.abs(reads.get(a)?.score || 0) || a.localeCompare(b));
+    const order = O.order(syms, reads);
     for (const s of order) {
       const r = reads.get(s), tr = el("tr", cfg.only === s ? "on" : "");
       const name = el("td", "om-sym"); const nb = el("button", "", s); nb.title = `Open ${s}`; nb.addEventListener("click", () => app.openSymbol(s)); name.append(nb);
-      const rd = el("td", `om-read ${!r ? "" : r.dir > 0 ? "up" : r.dir < 0 ? "dn" : r.state === "MIXED" ? "mix" : "quiet"}`, r ? r.state : "…");
+      const rd = el("td", `om-read ${readClass(r)}`, r ? r.state : "…");
       if (r) rd.title = r.parts.length ? r.parts.slice(0, 5).map((p) => `${p.d > 0 ? "▲" : "▼"} ${O.TF_LABEL[p.a.tf]} ${p.a.word} (${O.TIER_WORD[p.a.grade.tier]})`).join("\n") : "Nothing graded in play";
       tr.append(name, rd);
-      const mine = current.filter((a) => a.sym === s && a.inPlay && (a.shown || cfg.all1m))
-        .sort((p, q) => O.TIERS.indexOf(p.grade.tier) - O.TIERS.indexOf(q.grade.tier) || Math.abs(q.grade.edge || 0) - Math.abs(p.grade.edge || 0) || q.at - p.at);
-      for (const tf of O.TFS) {
-        const here = mine.filter((x) => x.tf === tf), a = here[0], td = el("td", "om-cell");
+      for (const { here } of byTf(s)) {
+        const a = here[0], td = el("td", "om-cell");
         if (a) {
-          const c = el("span", `om-c om-${a.grade.tier} ${a.dir > 0 ? "up" : "dn"}`, `${a.dir > 0 ? "▲" : "▼"} ${SHORT[a.kind] || a.kind}`);
-          c.title = here.slice(0, 4).map((x) => `${x.dir > 0 ? "▲" : "▼"} ${x.word} ${x.place} · ${x.age === 0 ? "last candle" : `${x.age} candles ago`}\n${impactLong(x)}`).join("\n\n");
+          const c = cellChip(a);
+          c.title = cellTip(here);
           td.append(c);
           if (here.length > 1) td.append(el("small", "om-more", ` +${here.length - 1}`));
         } else td.textContent = "·";
@@ -278,6 +348,14 @@ export function createOmni(app) {
     refresh: tick,
     render,
     seen() { unread = 0; badge(); },
+    decorate,
+    order: (syms) => O.order(syms, reads),
+    cardClick(sym) { cfg.only = cfg.only === sym ? null : sym; save(); render(); },
+    cardSeen(sym, card) {                          // clear the glow in place: redrawing would swap the card under the pointer
+      if (!fresh.delete(sym) || !card) return;
+      card.classList.remove("om-new");
+      card.querySelector(".om-newb")?.remove();
+    },
     symbols: () => app.symbols(),
   };
 }

@@ -148,3 +148,20 @@ export function loud(a, floor = "proven") {
   if (t === "proven" || t === "against") return true;
   return floor === "leans" && t === "leans";
 }
+
+// Room to run: is there space for the expected move before the next level in its direction? lv: {support:[{price}],
+// resistance:[{price}]} nearest first (levels.js). A reality check shown beside the grade, not part of it (not backtested).
+export function room(dir, price, impact, lv) {
+  if (impact == null || price == null || !dir) return null;
+  const lvl = dir > 0 ? lv?.resistance?.[0]?.price : lv?.support?.[0]?.price;
+  const side = dir > 0 ? "R" : "S", need = Math.abs(impact);
+  if (lvl == null) return { kind: "open", side, need, level: null, dist: null };
+  const dist = Math.abs(lvl - price);
+  return { kind: dist < need ? "blocked" : "room", side, need, level: lvl, dist };
+}
+
+// Tickers ordered by how strongly their read leans (either way), the rest keeping their order.
+export function order(syms, reads) {
+  const w = (s) => Math.abs(reads.get(s)?.score || 0);
+  return syms.map((s, k) => [s, k]).sort((a, b) => w(b[0]) - w(a[0]) || a[1] - b[1]).map(([s]) => s);
+}

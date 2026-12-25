@@ -1655,6 +1655,9 @@ function restore() {
 wire();
 home = createHome({
   $, api, money, pct, tone, positions, openSymbol, volChip, volRead, clock: () => DC.marketClock(),
+  tabSymbols: () => tabs.filter((t) => t.sym).map((t) => t.sym),
+  decorate: (sym, d, card) => omni?.decorate(sym, d, card), order: (syms) => (omni ? omni.order(syms) : syms),
+  cardClick: (sym) => omni?.cardClick(sym), cardSeen: (sym, card) => omni?.cardSeen(sym, card),
   currentSymbol: () => (view === "tab" ? st.sym : null),
   currentSide: () => ({ bars: st.bars, changePct: st.summary?.change_pct ?? null,
                         verdict: readBoard(barsNow(st))?.verdict.value }),
@@ -1678,7 +1681,7 @@ timelapse = createTimelapse({
 });
 omni = createOmni({
   $, api, clock: () => DC.marketClock(), onOmni: () => view === "omni", showOmni, openSymbol,
-  symbols: () => [...new Set([...tabs.filter((t) => t.sym).map((t) => t.sym), ...home.symbols()])],
+  symbols: () => home.symbols(), redrawCards: () => home.render(),
 });
 try { localStorage.removeItem("optlab-sim-cycles-v1"); } catch { /* the scenario tree's saved state, no longer used */ }
 loadSource();

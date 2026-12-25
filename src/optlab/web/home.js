@@ -36,8 +36,11 @@ export function createHome(app) {
   let openCard = null;             // the dock symbol whose detail card is open
 
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* private window */ } };
-  // everything the monitor tracks: watched symbols and the positions' underlyings
-  const symbols = () => [...new Set([...cfg.watch, ...app.positions().map((p) => p.symbol)])].slice(0, MAX_SYMBOLS);
+  // the one ticker list the monitor, the console and the signal board share: watched symbols, the positions'
+  // underlyings and every open tab's ticker
+  const symbols = () => [...new Set([...cfg.watch, ...app.positions().map((p) => p.symbol), ...(app.tabSymbols?.() || [])])]
+    .slice(0, MAX_SYMBOLS + 8);
+  const why = (sym) => (cfg.watch.includes(sym) ? null : app.positions().some((p) => p.symbol === sym) ? "POSITION" : "TAB");
   const unitWord = () => (cfg.tf === "1d" ? "days" : cfg.tf === "1w" ? "weeks" : "bars");
   const get = (sym) => { if (!data.has(sym)) data.set(sym, {}); return data.get(sym); };
 
@@ -142,11 +145,17 @@ export function createHome(app) {
     const open = el("button", "mon-sym", sym);
     open.title = "Open a tab for this symbol";
     open.addEventListener("click", () => app.openSymbol(sym));
-    const x = el("button", "mon-x", "×");
-    x.setAttribute("aria-label", `Stop watching ${sym}`);
-    x.addEventListener("click", () => { cfg.watch = cfg.watch.filter((s) => s !== sym); save(); render(); });
+    let x;
+    if (why(sym)) { x = el("span", "mon-from", why(sym)); x.title = `On the list because of an open ${why(sym) === "TAB" ? "tab" : "position"}; close it to remove`; }
+    else {
+      x = el("button", "mon-x", "×");
+      x.setAttribute("aria-label", `Stop watching ${sym}`);
+      x.addEventListener("click", () => { cfg.watch = cfg.watch.filter((s) => s !== sym); save(); render(); });
+    }
     head.append(open, el("span", "mon-px", d.price != null ? money(d.price) : "…"), chg(d.quote?.change_pct), x);
     card.append(head);
+    card.addEventListener("click", (e) => { if (!e.target.closest("button")) app.cardClick?.(sym); });
+    card.addEventListener("mouseenter", () => app.cardSeen?.(sym, card));
     if (d.err && !d.bars) { card.append(el("p", "mon-err", d.err)); return card; }
     card.append(el("div", "mon-name", d.quote?.name || ""));
     const tr = el("div", "pos-trend");
@@ -160,11 +169,13 @@ export function createHome(app) {
     stats.append(s1, app.volChip(sym));
     card.append(stats, structLine(d));
     if (d.price != null) card.append(rangeBar(d.price, d.lv));
+    app.decorate?.(sym, { price: d.price, lv: d.lv }, card);         // the console's read, timeframes and grade (omniui.js)
     return card;
   }
 
   function renderMonitor() {
-    $("home-monitor").replaceChildren(...cfg.watch.map(monitorCard));
+    const syms = symbols();
+    $("home-monitor").replaceChildren(...(app.order ? app.order(syms) : syms).map(monitorCard));
     const set = LV.TF_RANGES[cfg.tf].set;
     if (!(cfg.range in set)) cfg.range = LV.TF_RANGES[cfg.tf].start;
     const lab = el("span", "k", "LEVELS FROM");
@@ -240,7 +251,7 @@ export function createHome(app) {
     e.preventDefault();
     for (const raw of $("home-watch-input").value.split(/[ ,]+/)) {
       const s = clean(raw);
-      if (s && !cfg.watch.includes(s) && symbols().length < MAX_SYMBOLS) cfg.watch.push(s);
+      if (s && !cfg.watch.includes(s) && cfg.watch.length < MAX_SYMBOLS) cfg.watch.push(s);
     }
     $("home-watch-input").value = "";
     save(); refresh();
