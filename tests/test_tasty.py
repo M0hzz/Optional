@@ -124,6 +124,18 @@ def test_a_refused_login_says_tastytrades_reason():
     assert "client secret is wrong" in msg({"error": "invalid_client"})
     assert "HTTP 400: some_code (Something odd)" in msg({"error": {"code": "some_code", "message": "Something odd"}})
     assert "Check the client secret and refresh token" in msg(None)
+    class Down:
+        def __init__(self, st, text=""): self.st, self.text = st, text
+        def post(self, *a, **k):
+            r = R(self.st); r.text = self.text; return r
+    def down(st, text=""):
+        with pytest.raises(market.MarketError) as e:
+            tasty.Tasty({"client_secret": "SECRET-xyz", "refresh_token": "TOKEN-abc"}, session=Down(st, text)).instruments("SPY")
+        return str(e.value)
+    m = down(503, "<HTML>An error occurred ... errors.edgesuite.net/102</HTML>")
+    assert "HTTP 503" in m and "aren't the problem" in m and "Akamai" in m and "Check the client secret" not in m
+    assert "Akamai" not in down(502) and "aren't the problem" in down(502)
+    assert "slow down" in down(429)
     assert "ONE application" in msg({"error": "Client secret mismatch"})
     assert "Create Grant" in msg({"error": "Grant deactivated"}) and "Create Grant" in msg({"message": "Grant deactivated"})
 

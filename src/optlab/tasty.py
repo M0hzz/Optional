@@ -142,6 +142,15 @@ LOGIN_HINTS = {
 
 def login_error(r) -> str:
     """The message for a refused login, with Tastytrade's own reason when it gives one (never the credentials)."""
+    st = r.status_code
+    if st == 429 or st >= 500:
+        # not a refusal: the login was never judged. 5xx = Tastytrade (or Akamai, the gateway in front of it) is down,
+        # in maintenance or turning the request away; 429 = too many requests. The credentials aren't the problem.
+        text = str(getattr(r, "text", "") or "")
+        gate = " Its gateway (Akamai) answered, not Tastytrade's login itself." if "edgesuite" in text or "akamai" in text.lower() else ""
+        what = "is asking optlab to slow down (too many requests)" if st == 429 else "didn't answer: it's down, in maintenance, or turning requests away"
+        return (f"Tastytrade {what} (HTTP {st}).{gate} Your client secret and refresh token aren't the problem: optlab keeps "
+                "retrying. If it lasts, check that Tastytrade's own site or app works.")
     code = desc = ""
     try:
         body = r.json()
