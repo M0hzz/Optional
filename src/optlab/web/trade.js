@@ -39,3 +39,31 @@ export function fromPosition(p) {
   return { order: { kind: p.kind, symbol: p.symbol, side: "sell", qty: p.qty, limit: r2(p.price || p.avg || 0) || "" },
     note: `Close ${p.qty} ${p.symbol} at about its current price.` };
 }
+
+// ---------------------------------------------------------------- order assist (fills the ticket from live prices)
+// An option contract symbol: SPY261127C00500000 → {root, date "2026-11-27", call, strike}.
+export function parseOcc(sym) {
+  const m = /^([A-Z]{1,6})(\d{2})(\d{2})(\d{2})([CP])(\d{8})$/.exec(String(sym || "").replace(/\s+/g, "").toUpperCase());
+  return m ? { root: m[1], date: `20${m[2]}-${m[3]}-${m[4]}`, call: m[5] === "C", strike: +m[6] / 1000 } : null;
+}
+
+// Stop and target around a buy: risk k daily ATRs, aim for twice that (2:1). TIGHT suits day trades, WIDE swings.
+export const RISK = { tight: 0.25, normal: 0.5, wide: 1 };
+export function bracket(limit, atr, risk = "normal") {
+  const k = RISK[risk];
+  if (!(limit > 0) || !(atr > 0) || !k || k * atr >= limit) return null;
+  return { stop: r2(limit - k * atr), target: r2(limit + 2 * k * atr), risk: r2(k * atr) };
+}
+
+// As many as fit in `spend` dollars (an option is 100 shares), at least 1.
+export function sizeFor(spend, limit, kind = "stock") {
+  const each = limit * (kind === "option" ? 100 : 1);
+  return each > 0 && spend > 0 ? Math.max(1, Math.floor(spend / each)) : 1;
+}
+
+// The limit for a contract from its quote: bid, mid or ask.
+export function optionPrice(row, at = "mid") {
+  if (!row) return null;
+  const v = at === "bid" ? row.bid : at === "ask" ? row.ask : row.mid ?? (row.bid > 0 && row.ask > 0 ? (row.bid + row.ask) / 2 : null);
+  return v > 0 ? r2(v) : null;
+}

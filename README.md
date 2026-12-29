@@ -288,6 +288,10 @@ The TRADING panel on the Omni-Console sends orders to Alpaca, **only when you pr
 3. Fill the ticket yourself, or let optlab fill it: **TICKET** on a PROVEN or AGAINST behaviour in the feed (buy shares,
    stop and target one expected move away; a down signal sells what you hold, never shorts), **SEND TO TICKET** on a
    ticker tab's contract (buy to open at the ask), or **SELL TICKET** on a position.
+   **ASSIST** fills the rest as soon as you type a symbol: the limit from the live price (an option's BID, MID or ASK),
+   the quantity that fits in SPEND $ (your per-trade limit by default), and for stock buys a stop and target from the daily
+   ATR (TIGHT, NORMAL or WIDE, aiming at twice the risk; OFF for none). Type in a field and it's yours: assist stops filling
+   it, and the size, stop and target follow a limit you type.
 4. **PREVIEW** runs every check on the server. **PLACE** sends exactly that previewed order, once (a preview lasts 2 minutes).
 
 The rules, all enforced on the server (`src/optlab/broker.py`): limit orders only, good for the day; stocks buy (optionally

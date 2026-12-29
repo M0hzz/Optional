@@ -795,3 +795,7 @@ button.fresh { font: inherit; font-size: 10px; background: transparent; cursor: 
 .tr-j-refused, .tr-j-failed, .tr-j-kill { color: #ff9b9b; }
 .btn.sm { padding: 1px 6px; font-size: 11px; }
 .om-ticket { margin-left: auto; }
+.tr-assist { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 8px 0 2px; font-size: 12px; }
+.tr-assist .toggles { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.tr-aid { font-weight: 700; }
+.tr-spend input { width: 6em; margin-left: 4px; }

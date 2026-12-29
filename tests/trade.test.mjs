@@ -27,3 +27,17 @@ test("contracts and positions", () => {
   assert.equal(T.fromPosition({ symbol: "SPY", kind: "stock", qty: 2, price: 501.5 }).order.side, "sell");
   assert.equal(T.fromPosition({ symbol: "SPY", kind: "stock", qty: -2 }).order, null);
 });
+
+test("order assist: contract symbols, brackets, sizing, option prices", () => {
+  assert.deepEqual(T.parseOcc("SPY   261127P00500500"), { root: "SPY", date: "2026-11-27", call: false, strike: 500.5 });
+  assert.equal(T.parseOcc("SPY"), null);
+  assert.deepEqual(T.bracket(500, 6, "normal"), { stop: 497, target: 506, risk: 3 });
+  assert.deepEqual(T.bracket(500, 6, "tight"), { stop: 498.5, target: 503, risk: 1.5 });
+  assert.equal(T.bracket(500, null), null);
+  assert.equal(T.sizeFor(1000, 333), 3);
+  assert.equal(T.sizeFor(1000, 2.5, "option"), 4);
+  assert.equal(T.sizeFor(100, 500), 1);
+  assert.equal(T.optionPrice({ bid: 2.4, ask: 2.6, mid: 2.5 }, "ask"), 2.6);
+  assert.equal(T.optionPrice({ bid: 2.4, ask: 2.6 }), 2.5);
+  assert.equal(T.optionPrice({ bid: 0, ask: 0 }), null);
+});

@@ -10,6 +10,8 @@ const FIELDS = ["kind", "symbol", "side", "qty", "limit", "stop", "target"];
 export function createTrade(app) {
   const { $, api, put } = app;
   let st = null, err = "", preview = null, signal = null, note = "", busy = false, timer = null;
+  // Order assist: live prices for the ticket's symbol; `auto` = the fields it may (re)fill. Typing in a field takes it over.
+  let aid = null, auto = new Set(), risk = "normal", optAt = "mid", spend = null, seq = 0;
 
   async function refresh() {
     try { st = await api("/api/trade"); err = ""; } catch (e) { err = e.message; }
@@ -36,9 +38,96 @@ export function createTrade(app) {
     if (order) {
       for (const k of FIELDS) f.elements[k].value = order[k] ?? "";
       f.elements.extended.checked = !!order.extended;
+      auto = new Set(order.limit ? [] : ["limit", "qty", "stop", "target"]);
     }
     kindChanged();
     render();
+    if (order) lookup();
+  }
+
+  // ------------------------------------------------ order assist
+  const posQty = (sym) => st?.positions?.find((p) => p.symbol === sym)?.qty || 0;
+  const spendNow = () => spend ?? st?.settings?.max_per_trade ?? 1000;
+  async function lookup() {
+    const f = $("tr-form"), sym = f.elements.symbol.value.trim().toUpperCase().replace(/\s+/g, ""), my = ++seq;
+    if (!sym) { aid = null; renderAssist(); return; }
+    const occ = T.parseOcc(sym);
+    if (occ && f.elements.kind.value !== "option") { f.elements.kind.value = "option"; kindChanged(); }
+    if (!occ && f.elements.kind.value === "option" && /^[A-Z.]{1,8}$/.test(sym)) { f.elements.kind.value = "stock"; kindChanged(); }
+    aid = { sym, loading: true }; renderAssist();
+    const next = { sym };
+    try {
+      if (occ) {
+        const d = await api(`/api/chain/${encodeURIComponent(occ.root)}/${occ.date}`);
+        next.row = (d[occ.call ? "calls" : "puts"] || []).find((r) => String(r.occ).replace(/\s+/g, "") === sym);
+        next.under = d.price;
+        if (!next.row) next.err = `No quote for that contract (${occ.root} ${occ.date} ${occ.strike} ${occ.call ? "call" : "put"}): check the strike and date.`;
+      } else {
+        const [q, b] = await Promise.all([api(`/api/quotes?symbols=${encodeURIComponent(sym)}`), api(`/api/bars/${encodeURIComponent(sym)}?tf=1d`).catch(() => null)]);
+        next.price = q.quotes?.[sym]?.price ?? null;
+        next.atr = b?.levels?.atr ?? null;
+        if (next.price == null) next.err = `No live price for ${sym}.`;
+      }
+    } catch (e) { next.err = occ ? `No live option quote: ${e.message}` : e.message; }
+    if (my !== seq) return;
+    aid = next;
+    apply();
+  }
+  function apply() {
+    const f = $("tr-form"), E = f.elements, opt = E.kind.value === "option", sell = E.side.value === "sell";
+    const set = (k, v) => { if (v != null && (auto.has(k) || E[k].value === "")) E[k].value = v; };
+    if (aid && !aid.err) set("limit", opt ? T.optionPrice(aid.row, optAt) : aid.price);
+    else if (aid?.err && auto.has("limit")) E.limit.value = "";          // never leave another symbol's price behind
+    const lim = Number(E.limit.value);
+    if (sell) set("qty", posQty(E.symbol.value.trim().toUpperCase()) || null);
+    else if (lim > 0) set("qty", T.sizeFor(spendNow(), lim, opt ? "option" : "stock"));
+    if (!opt && !sell && lim > 0) {
+      const br = risk === "off" ? { stop: "", target: "" } : T.bracket(lim, aid?.atr, risk);
+      if (br) { set("stop", br.stop); set("target", br.target); }
+    }
+    if (preview && !preview.placed) preview = null;
+    renderAssist(); render();
+  }
+  const chip = (label, on, title, fn) => {
+    const b = el("button", "tg", label); b.type = "button"; b.setAttribute("aria-pressed", !!on); if (title) b.title = title;
+    b.addEventListener("click", fn); return b;
+  };
+  function renderAssist() {
+    const box = $("tr-assist");
+    if (!box) return;
+    const E = $("tr-form").elements, opt = E.kind.value === "option", sell = E.side.value === "sell";
+    const out = [el("span", "k", "ASSIST")];
+    if (!aid) out.push(el("span", "hint", "Type a symbol (or a contract like SPY261127C00500000): the price, size, stop and target fill in."));
+    else if (aid.loading) out.push(el("span", "hint", `Looking up ${aid.sym}…`));
+    else if (aid.err) out.push(el("span", "tr-warn", aid.err));
+    else if (opt) {
+      const r = aid.row, spr = r.bid > 0 && r.ask > 0 ? ` (spread ${Math.round(100 * (r.ask - r.bid) / ((r.ask + r.bid) / 2))}%)` : "";
+      out.push(el("span", "tr-aid", `bid ${r.bid ?? "—"} · ask ${r.ask ?? "—"}${spr}${aid.under ? ` · stock ${usd(aid.under)}` : ""}`));
+      const g = el("span", "toggles"); g.append(el("span", "k", "PRICE"));
+      for (const [k, t] of [["bid", "BID: cheapest, may not fill"], ["mid", "MID: the middle, often fills"], ["ask", "ASK: fills now, costs the spread"]])
+        g.append(chip(k.toUpperCase(), optAt === k, t, () => { optAt = k; auto.add("limit"); auto.add("qty"); apply(); }));
+      out.push(g);
+    } else {
+      out.push(el("span", "tr-aid", `${aid.sym} ${usd(aid.price)}${aid.atr ? ` · daily ATR ${usd(aid.atr)}` : ""}`));
+      out.push(chip("LAST PRICE", false, "Set the limit to the last price", () => { auto.add("limit"); apply(); }));
+      if (!sell && aid.atr) {
+        const g = el("span", "toggles"); g.append(el("span", "k", "STOP/TARGET"));
+        for (const k of ["off", "tight", "normal", "wide"]) {
+          const br = k === "off" ? null : T.bracket(Number(E.limit.value) || aid.price, aid.atr, k);
+          g.append(chip(k.toUpperCase(), risk === k, br ? `Risk $${br.risk} a share for $${(2 * br.risk).toFixed(2)} (2:1)` : "No stop or target",
+            () => { risk = k; auto.add("stop"); auto.add("target"); apply(); }));
+        }
+        out.push(g);
+      }
+    }
+    if (!sell) {
+      const l = el("label", "tr-spend", "SPEND $"); const i = el("input"); i.type = "number"; i.min = "1"; i.value = spendNow();
+      i.title = "Quantity = as many as fit in this (your per-trade limit by default)";
+      i.addEventListener("change", () => { spend = Number(i.value) || null; auto.add("qty"); apply(); });
+      l.append(i); out.push(l);
+    }
+    if (aid && !aid.loading) out.push(chip("↻", false, "Fetch the price again", () => { auto.add("limit"); lookup(); }));
+    box.replaceChildren(...out);
   }
   function kindChanged() {
     const f = $("tr-form"), opt = f.elements.kind.value === "option";
@@ -165,14 +254,24 @@ export function createTrade(app) {
   function init() {
     const f = $("tr-form");
     if (!f) return;
-    f.elements.kind.addEventListener("change", kindChanged);
-    f.elements.side.addEventListener("change", kindChanged);
-    f.addEventListener("input", () => { if (preview && !preview.placed) { preview = null; render(); } });
+    const fresh = () => { auto = new Set(["limit", "qty", "stop", "target"]); signal = null; note = ""; lookup(); };
+    f.elements.kind.addEventListener("change", () => { kindChanged(); fresh(); });
+    f.elements.side.addEventListener("change", () => { kindChanged(); auto = new Set(["limit", "qty", "stop", "target"]); apply(); });
+    f.elements.symbol.addEventListener("change", fresh);
+    f.addEventListener("input", (e) => {
+      const k = e.target.name;
+      if (["limit", "qty", "stop", "target"].includes(k)) {
+        auto.delete(k);                                    // yours now
+        if (k === "limit") apply();                        // size, stop and target follow your limit
+      }
+      if (preview && !preview.placed) { preview = null; render(); }
+    });
     f.addEventListener("submit", (e) => {
       e.preventDefault();
       act(async () => { preview = await put("/api/trade/preview", { order: readForm(), signal }); });
     });
     kindChanged();
+    renderAssist();
     refresh();
     timer = setInterval(() => { if (app.onOmni() && !busy && !document.hidden) refresh(); }, 15000);
   }
