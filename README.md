@@ -288,6 +288,8 @@ The TRADING panel on the Omni-Console sends orders to Alpaca, **only when you pr
 3. Fill the ticket yourself, or let optlab fill it: **TICKET** on a PROVEN or AGAINST behaviour in the feed (buy shares,
    stop and target one expected move away; a down signal sells what you hold, never shorts), **SEND TO TICKET** on a
    ticker tab's contract (buy to open at the ask), or **SELL TICKET** on a position.
+   For an option, pick OPTION and type the ticker (SPY): choose the expiration, CALL or PUT, and the strike from the list
+   (bid / ask and delta beside each); the contract code fills in for you. Option prices come from Tastytrade.
    **ASSIST** fills the rest as soon as you type a symbol: the limit from the live price (an option's BID, MID or ASK),
    the quantity that fits in SPEND $ (your per-trade limit by default), and for stock buys a stop and target from the daily
    ATR (TIGHT, NORMAL or WIDE, aiming at twice the risk; OFF for none). Type in a field and it's yours: assist stops filling

@@ -67,3 +67,10 @@ export function optionPrice(row, at = "mid") {
   const v = at === "bid" ? row.bid : at === "ask" ? row.ask : row.mid ?? (row.bid > 0 && row.ask > 0 ? (row.bid + row.ask) / 2 : null);
   return v > 0 ? r2(v) : null;
 }
+
+// The strikes worth showing in the picker: quoted ones (bid or ask), the n closest to the price, in strike order.
+export function nearStrikes(rows, price, n = 30) {
+  const q = (rows || []).filter((r) => r && r.occ && (r.bid > 0 || r.ask > 0));
+  const near = price > 0 ? [...q].sort((a, b) => Math.abs(a.strike - price) - Math.abs(b.strike - price)).slice(0, n) : q.slice(0, n);
+  return near.sort((a, b) => a.strike - b.strike);
+}

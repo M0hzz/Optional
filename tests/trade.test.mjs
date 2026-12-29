@@ -41,3 +41,9 @@ test("order assist: contract symbols, brackets, sizing, option prices", () => {
   assert.equal(T.optionPrice({ bid: 2.4, ask: 2.6 }), 2.5);
   assert.equal(T.optionPrice({ bid: 0, ask: 0 }), null);
 });
+
+test("the contract picker shows quoted strikes nearest the price, in order", () => {
+  const rows = [480, 490, 500, 510, 520].map((k) => ({ occ: `SPY261127C00${k}000`, strike: k, bid: k === 480 ? 0 : 1, ask: k === 480 ? 0 : 2 }));
+  assert.deepEqual(T.nearStrikes(rows, 503, 3).map((r) => r.strike), [490, 500, 510]);
+  assert.deepEqual(T.nearStrikes(rows, 470, 9).map((r) => r.strike), [490, 500, 510, 520], "unquoted strikes are left out");
+});

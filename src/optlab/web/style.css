@@ -799,3 +799,5 @@ button.fresh { font: inherit; font-size: 10px; background: transparent; cursor: 
 .tr-assist .toggles { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .tr-aid { font-weight: 700; }
 .tr-spend input { width: 6em; margin-left: 4px; }
+.tr-pick { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tr-pick select { max-width: 100%; }

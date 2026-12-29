@@ -12,6 +12,8 @@ export function createTrade(app) {
   let st = null, err = "", preview = null, signal = null, note = "", busy = false, timer = null;
   // Order assist: live prices for the ticket's symbol; `auto` = the fields it may (re)fill. Typing in a field takes it over.
   let aid = null, auto = new Set(), risk = "normal", optAt = "mid", spend = null, seq = 0;
+  // The contract picker (OPTION with a plain ticker): {root, price, exps, date, call, rows, strike, err, loading}.
+  let pk = null, pseq = 0;
 
   async function refresh() {
     try { st = await api("/api/trade"); err = ""; } catch (e) { err = e.message; }
@@ -53,7 +55,13 @@ export function createTrade(app) {
     if (!sym) { aid = null; renderAssist(); return; }
     const occ = T.parseOcc(sym);
     if (occ && f.elements.kind.value !== "option") { f.elements.kind.value = "option"; kindChanged(); }
-    if (!occ && f.elements.kind.value === "option" && /^[A-Z.]{1,8}$/.test(sym)) { f.elements.kind.value = "stock"; kindChanged(); }
+    if (!occ && f.elements.kind.value === "option") {                 // a ticker: pick its contract
+      aid = null;
+      if (/^[A-Z.]{1,8}$/.test(sym)) loadPicker(sym);
+      else { pk = { err: `${sym} isn't a ticker or a contract.` }; renderAssist(); }
+      return;
+    }
+    if (occ && pk?.root !== occ.root) loadPicker(occ.root, { date: occ.date, call: occ.call, strike: occ.strike, keep: true });
     aid = { sym, loading: true }; renderAssist();
     const next = { sym };
     try {
@@ -73,6 +81,57 @@ export function createTrade(app) {
     aid = next;
     apply();
   }
+  // ------------------------------------------------ the contract picker
+  async function loadPicker(root, want = {}) {
+    const my = ++pseq;
+    pk = { root, loading: true, call: want.call ?? pk?.call ?? true }; renderAssist();
+    try {
+      const s = await api(`/api/chain/${encodeURIComponent(root)}`);
+      if (my !== pseq) return;
+      const exps = (s.expirations || []).filter((e) => e.dte >= 0);
+      if (!exps.length) throw new Error(`No option expirations for ${root}.`);
+      const date = exps.some((e) => e.date === want.date) ? want.date : (exps.find((e) => e.dte >= 1) || exps[0]).date;
+      pk = { root, price: s.price, exps, date, call: pk.call, rows: [], loading: true };
+      await loadExp(want.strike, want.keep);
+    } catch (e) {
+      if (my !== pseq) return;
+      pk = { root, err: `No option chain for ${root}: ${e.message} (option prices come from Tastytrade; when it's down there are none).` };
+      renderAssist();
+    }
+  }
+  async function loadExp(strike = null, keep = false) {
+    const my = ++pseq, p = pk;
+    p.loading = true; renderAssist();
+    try {
+      const d = await api(`/api/chain/${encodeURIComponent(p.root)}/${p.date}`);
+      if (my !== pseq) return;
+      p.price = d.price ?? p.price;
+      p.all = d;
+      p.loading = false;
+      pickSide(strike, keep);
+    } catch (e) {
+      if (my !== pseq) return;
+      pk = { ...p, loading: false, rows: [], err: `No quotes for ${p.root} ${p.date}: ${e.message}` };
+      renderAssist();
+    }
+  }
+  function pickSide(strike = null, keep = false) {
+    const p = pk;
+    p.rows = T.nearStrikes(p.all?.[p.call ? "calls" : "puts"] || [], p.price);
+    p.err = p.rows.length ? null : `No ${p.call ? "calls" : "puts"} quoted on ${p.date}.`;
+    const target = strike ?? p.strike ?? p.price;
+    const row = p.rows.reduce((b, r) => (b == null || Math.abs(r.strike - target) < Math.abs(b.strike - target) ? r : b), null);
+    if (row) choose(row, keep); else renderAssist();
+  }
+  function choose(row, keep = false) {
+    const E = $("tr-form").elements, occ = String(row.occ).replace(/\s+/g, "");
+    pk.strike = row.strike;
+    E.symbol.value = occ;
+    if (!keep) { auto.add("limit"); auto.add("qty"); }
+    aid = { sym: occ, row, under: pk.price };
+    apply();
+  }
+
   function apply() {
     const f = $("tr-form"), E = f.elements, opt = E.kind.value === "option", sell = E.side.value === "sell";
     const set = (k, v) => { if (v != null && (auto.has(k) || E[k].value === "")) E[k].value = v; };
@@ -97,7 +156,31 @@ export function createTrade(app) {
     if (!box) return;
     const E = $("tr-form").elements, opt = E.kind.value === "option", sell = E.side.value === "sell";
     const out = [el("span", "k", "ASSIST")];
-    if (!aid) out.push(el("span", "hint", "Type a symbol (or a contract like SPY261127C00500000): the price, size, stop and target fill in."));
+    if (opt && pk) {
+      const pick = el("span", "tr-pick");
+      if (pk.root) pick.append(el("b", "", `${pk.root}${pk.price ? ` ${usd(pk.price)}` : ""}`));
+      if (pk.exps) {
+        const ex = el("select"); ex.title = "Expiration";
+        for (const e of pk.exps.slice(0, 40)) { const o = el("option", "", `${e.date} (${e.dte}d)`); o.value = e.date; o.selected = e.date === pk.date; ex.append(o); }
+        ex.addEventListener("change", () => { pk.date = ex.value; loadExp(pk.strike); });
+        const cp = el("span", "toggles");
+        for (const [c, t] of [[true, "CALL"], [false, "PUT"]]) cp.append(chip(t, pk.call === c, t === "CALL" ? "Bets on up" : "Bets on down", () => { pk.call = c; if (pk.all) pickSide(pk.strike); else loadExp(pk.strike); }));
+        pick.append(ex, cp);
+        if (pk.rows?.length) {
+          const sk = el("select"); sk.title = "Strike (bid / ask for one contract)";
+          for (const r of pk.rows) {
+            const o = el("option", "", `${r.strike} · ${r.bid ?? "—"} / ${r.ask ?? "—"}${r.delta != null ? ` · Δ${Math.abs(r.delta).toFixed(2)}` : ""}`);
+            o.value = r.occ; o.selected = r.strike === pk.strike; sk.append(o);
+          }
+          sk.addEventListener("change", () => choose(pk.rows.find((r) => r.occ === sk.value)));
+          pick.append(sk);
+        }
+      }
+      if (pk.loading) pick.append(el("span", "hint", "loading…"));
+      out.push(pick);
+      if (pk.err) { out.push(el("span", "tr-warn", pk.err)); box.replaceChildren(...out); return; }
+    }
+    if (!aid) { if (!(opt && pk)) out.push(el("span", "hint", opt ? "Type the ticker (SPY), then pick the expiration, CALL or PUT, and the strike." : "Type a symbol: the price, size, stop and target fill in.")); }
     else if (aid.loading) out.push(el("span", "hint", `Looking up ${aid.sym}…`));
     else if (aid.err) out.push(el("span", "tr-warn", aid.err));
     else if (opt) {
@@ -255,7 +338,11 @@ export function createTrade(app) {
     const f = $("tr-form");
     if (!f) return;
     const fresh = () => { auto = new Set(["limit", "qty", "stop", "target"]); signal = null; note = ""; lookup(); };
-    f.elements.kind.addEventListener("change", () => { kindChanged(); fresh(); });
+    f.elements.kind.addEventListener("change", () => {
+      const occ = T.parseOcc(f.elements.symbol.value);
+      if (f.elements.kind.value === "stock") { pk = null; if (occ) f.elements.symbol.value = occ.root; }
+      kindChanged(); fresh();
+    });
     f.elements.side.addEventListener("change", () => { kindChanged(); auto = new Set(["limit", "qty", "stop", "target"]); apply(); });
     f.elements.symbol.addEventListener("change", fresh);
     f.addEventListener("input", (e) => {
