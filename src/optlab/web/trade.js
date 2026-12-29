@@ -74,3 +74,25 @@ export function nearStrikes(rows, price, n = 30) {
   const near = price > 0 ? [...q].sort((a, b) => Math.abs(a.strike - price) - Math.abs(b.strike - price)).slice(0, n) : q.slice(0, n);
   return near.sort((a, b) => a.strike - b.strike);
 }
+
+// ---------------------------------------------------------------- follow: the trader picks up the ticker on screen
+// The ticker a ticket is about (a contract's underlying).
+export const rootOf = (sym) => { const s = String(sym || "").trim().toUpperCase().replace(/\s+/g, ""); return T_occ(s)?.root || s; };
+const T_occ = (s) => parseOcc(s);
+
+// What to do when you look at `sym`: "same" (already on it), "switch" (take it), "offer" (show a SWITCH TO button
+// instead: following is off, or you're in the middle of a ticket: a preview waiting, typing in it, or prices you typed).
+export function followAction(sym, { follow = true, current = "", pending = false, editing = false, typed = false } = {}) {
+  if (!sym) return "same";
+  if (rootOf(current) === sym) return "same";
+  if (!follow || pending || editing || typed) return "offer";
+  return "switch";
+}
+
+// The collapsed bar's line: open positions and their total P&L today.
+export function positionsLine(positions) {
+  const ps = (positions || []).filter((p) => p.qty);
+  if (!ps.length) return { text: "no open positions", total: 0, n: 0 };
+  const total = ps.reduce((a, p) => a + (p.pl || 0), 0);
+  return { text: `${ps.length} open`, total: Math.round(total * 100) / 100, n: ps.length };
+}

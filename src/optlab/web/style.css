@@ -801,3 +801,25 @@ button.fresh { font: inherit; font-size: 10px; background: transparent; cursor: 
 .tr-spend input { width: 6em; margin-left: 4px; }
 .tr-pick { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .tr-pick select { max-width: 100%; }
+
+/* ---------------------------------------------------------------- the TRADER overlay (on every tab) */
+body { padding-bottom: 56px; }
+.trader { position: fixed; z-index: 70; right: 12px; bottom: 0; width: min(720px, calc(100vw - 24px));
+  background: #070b22f2; border: 1px solid #2c3a7a; border-bottom: 0; border-radius: 8px 8px 0 0; box-shadow: 0 -6px 24px #0008;
+  backdrop-filter: blur(6px); display: flex; flex-direction: column; max-height: min(80vh, 900px); }
+.tr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 10px; cursor: pointer; }
+.tr-title { font: 700 12px var(--mono); letter-spacing: .12em; color: var(--amber, #ffb000); background: none; border: 0; cursor: pointer; padding: 0; }
+.tr-sum { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
+.tr-sum .up, .tr-chip.up { color: #7be39b; } .tr-sum .dn, .tr-chip.dn { color: #ff9b9b; }
+.tr-chip { font: 11px var(--mono); background: #0a1030; border: 1px solid #2c3a7a; border-radius: 10px; padding: 1px 7px; cursor: pointer; }
+.tr-follow { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
+.tr-on { font-weight: 700; letter-spacing: .05em; }
+.btn.tr-offer { border-color: var(--amber, #ffb000); color: var(--amber, #ffb000); }
+.tr-panel { overflow: auto; padding: 4px 12px 12px; border-top: 1px solid #2c3a7a; }
+.tr-pos h3 { font-size: 11px; letter-spacing: .1em; margin: 6px 0 4px; }
+.tr-prow.sel { background: #ffffff0d; outline: 1px solid #2c3a7a; }
+.toasts { bottom: 64px; }
+@media (max-width: 600px) {
+  .trader { right: 0; width: 100vw; border-radius: 8px 8px 0 0; max-height: 88vh; }
+  .tr-follow { margin-left: 0; }
+}

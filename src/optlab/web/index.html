@@ -66,27 +66,6 @@
           ROOM TO RUN: whether the expected move fits before that level. A card glows NEW after an alert until you point at it; click a card to show
           only that ticker in the feed, click its name to open it. Indexes work too: SPX, NDX, NASDAQ, DJI, VIX.</p>
       </section>
-      <section class="panel" id="trade">
-        <h2><span class="step">$</span> TRADING <span class="tag tr-mode" id="tr-mode">…</span> <span class="tag">ALPACA · YOU APPROVE EVERY ORDER</span></h2>
-        <form id="tr-form" class="tr-form" autocomplete="off">
-          <label>WHAT <select name="kind"><option value="stock">STOCK / ETF</option><option value="option">OPTION</option></select></label>
-          <label>SIDE <select name="side"><option value="buy">BUY</option><option value="sell">SELL (CLOSE)</option></select></label>
-          <label>SYMBOL <input name="symbol" spellcheck="false" autocapitalize="characters" required></label>
-          <label>QTY <input name="qty" type="number" min="1" step="1" value="1" inputmode="numeric" required></label>
-          <label>LIMIT $<input name="limit" type="number" min="0" step="any" inputmode="decimal" required></label>
-          <label>STOP $<input name="stop" type="number" min="0" step="any" inputmode="decimal"></label>
-          <label>TARGET $<input name="target" type="number" min="0" step="any" inputmode="decimal"></label>
-          <label title="Stocks only: may fill in Alpaca's pre-market, after-hours or overnight sessions (no stop/target then)"><input name="extended" type="checkbox"> EXTENDED HOURS</label>
-          <button class="btn" type="submit">PREVIEW</button>
-        </form>
-        <div id="tr-assist" class="tr-assist"></div>
-        <div id="tr-preview" class="tr-preview"></div>
-        <div id="tr-body"></div>
-        <p class="hint">Limit orders only, good for the day. Options: buy to open, sell to close only. Stocks: no shorting.
-          PREVIEW runs every check on the server (your limits, buying power, a 5% typo guard, the kill switch); PLACE sends exactly that order, once.
-          TICKET on a PROVEN or AGAINST behaviour in the feed, or SEND TO TICKET on a ticker's contract, fills this in for you.
-          PAPER keys only, in ~/.config/optlab/alpaca.json; LIVE is switched on by hand (README).</p>
-      </section>
       <section class="panel">
         <h2><span class="step">&#9673;</span> BEHAVIOUR FEED <span class="tag">NEWEST FIRST</span></h2>
         <div id="om-feed"></div>
@@ -287,7 +266,7 @@
             <label title="Your broker's fee per contract, charged when you buy and again when you sell">FEES $<input type="number" id="gr-fees" min="0" step="0.05" inputmode="decimal">/contract</label>
           </div>
           <button class="btn go" id="go-buy" hidden>I BOUGHT IT</button>
-          <button class="btn" id="go-ticket" hidden title="Fill the Omni-Console's Alpaca order ticket with this contract (you still PREVIEW and PLACE)">SEND TO TICKET</button>
+          <button class="btn" id="go-ticket" hidden title="Fill the trader's order ticket with this contract (you still PREVIEW and PLACE)">SEND TO TICKET</button>
         </div>
       </div>
       <div class="ladder-head"><span>STRIKE</span><span>COST OF ONE</span><span>CHANCE OF TARGET</span><span>VERDICT</span></div>
@@ -473,5 +452,34 @@
     </details>
   </footer>
   <script type="module" src="/static/app.js"></script>
+  <aside id="trader" class="trader" aria-label="Trader">
+    <div class="tr-head" id="tr-head">
+      <button class="tr-title" id="tr-toggle" title="Open or close the trader (it stays on every tab)">$ TRADER <b id="tr-arrow">▲</b></button>
+      <span class="tag tr-mode" id="tr-mode">…</span>
+      <span class="tr-sum" id="tr-sum"></span>
+      <span class="tr-follow" id="tr-follow"></span>
+    </div>
+    <div class="tr-panel" id="tr-panel" hidden>
+      <div class="tr-pos" id="tr-pos"></div>
+        <form id="tr-form" class="tr-form" autocomplete="off">
+          <label>WHAT <select name="kind"><option value="stock">STOCK / ETF</option><option value="option">OPTION</option></select></label>
+          <label>SIDE <select name="side"><option value="buy">BUY</option><option value="sell">SELL (CLOSE)</option></select></label>
+          <label>SYMBOL <input name="symbol" spellcheck="false" autocapitalize="characters" required></label>
+          <label>QTY <input name="qty" type="number" min="1" step="1" value="1" inputmode="numeric" required></label>
+          <label>LIMIT $<input name="limit" type="number" min="0" step="any" inputmode="decimal" required></label>
+          <label>STOP $<input name="stop" type="number" min="0" step="any" inputmode="decimal"></label>
+          <label>TARGET $<input name="target" type="number" min="0" step="any" inputmode="decimal"></label>
+          <label title="Stocks only: may fill in Alpaca's pre-market, after-hours or overnight sessions (no stop/target then)"><input name="extended" type="checkbox"> EXTENDED HOURS</label>
+          <button class="btn" type="submit">PREVIEW</button>
+        </form>
+        <div id="tr-assist" class="tr-assist"></div>
+        <div id="tr-preview" class="tr-preview"></div>
+        <div id="tr-body"></div>
+        <p class="hint">Limit orders only, good for the day. Options: buy to open, sell to close only. Stocks: no shorting.
+          PREVIEW runs every check on the server (your limits, buying power, a 5% typo guard, the kill switch); PLACE sends exactly that order, once.
+          FOLLOW picks up the ticker you're looking at (a tab, a timelapse ticker, a card); TICKET on a PROVEN or AGAINST behaviour, SEND TO TICKET on a contract, or a position fills it in.
+          PAPER keys only, in ~/.config/optlab/alpaca.json; LIVE is switched on by hand (README).</p>
+    </div>
+  </aside>
 </body>
 </html>

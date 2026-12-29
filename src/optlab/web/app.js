@@ -142,6 +142,7 @@ function switchTo(i) {
   renderTabs();
   renderTab();
   home?.render();
+  if (st.sym) trade?.focus(st.sym, true);
 }
 
 function showSignals() {
@@ -173,6 +174,7 @@ function showOmni() {
 
 // Open the tab for a symbol (the monitor and the dock call this), making one if there is none.
 function openSymbol(sym) {
+  trade?.focus(sym, true);                        // the trader follows even if the tab can't load (no option chain)
   const i = tabs.findIndex((t) => t.sym === sym);
   if (i >= 0) return switchTo(i);
   let j = tabs.findIndex((t) => !t.sym);
@@ -293,6 +295,7 @@ async function loadSymbol(t, sym, keepPick = false) {
     const summary = await api(`/api/chain/${encodeURIComponent(sym)}`);
     const changed = t.sym !== summary.symbol;
     t.sym = summary.symbol;
+    if (t === st && view === "tab") trade?.focus(t.sym);
     t.summary = summary;
     t.spot = summary.price;
     if (!keepPick || changed && t.pick && t.pick.symbol !== t.sym) clearPick(t);
@@ -1473,6 +1476,7 @@ function wire() {
       if (j < 0) return say(`Up to ${MAX_TABS} tabs. Close one first.`, true);
       switchTo(j);
     }
+    trade?.focus(v.toUpperCase(), true);          // the trader follows what you typed, even if its tab can't load
     loadSymbol(st, v, false);
   });
   $("tab-add").addEventListener("click", () => addTab());
@@ -1661,7 +1665,7 @@ home = createHome({
   $, api, money, pct, tone, positions, openSymbol, volChip, volRead, clock: () => DC.marketClock(),
   tabSymbols: () => tabs.filter((t) => t.sym).map((t) => t.sym),
   decorate: (sym, d, card) => omni?.decorate(sym, d, card), order: (syms) => (omni ? omni.order(syms) : syms),
-  cardClick: (sym) => omni?.cardClick(sym), cardSeen: (sym, card) => omni?.cardSeen(sym, card),
+  cardClick: (sym) => { omni?.cardClick(sym); trade?.focus(sym, true); }, cardSeen: (sym, card) => omni?.cardSeen(sym, card),
   currentSymbol: () => (view === "tab" ? st.sym : null),
   currentSide: () => ({ bars: st.bars, changePct: st.summary?.change_pct ?? null,
                         verdict: readBoard(barsNow(st))?.verdict.value }),
@@ -1680,14 +1684,14 @@ signals = createSignals({
 });
 scores = createScores({ $, api });
 timelapse = createTimelapse({
-  $, api, onTimelapse: () => view === "signals" && sigSub === "tl",
+  $, api, onTimelapse: () => view === "signals" && sigSub === "tl", focus: (s, force) => trade?.focus(s, force),
   symbols: () => [...new Set([...tabs.filter((t) => t.sym).map((t) => t.sym), ...home.symbols()])],
 });
 omni = createOmni({
   $, api, clock: () => DC.marketClock(), onOmni: () => view === "omni", showOmni, openSymbol,
   symbols: () => home.symbols(), redrawCards: () => home.render(), ticket: (a) => trade?.fromAlert(a),
 });
-trade = createTrade({ $, api, put, onOmni: () => view === "omni", showOmni });
+trade = createTrade({ $, api, put });
 try { localStorage.removeItem("optlab-sim-cycles-v1"); } catch { /* the scenario tree's saved state, no longer used */ }
 loadSource();
 restore();

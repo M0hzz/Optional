@@ -47,3 +47,14 @@ test("the contract picker shows quoted strikes nearest the price, in order", () 
   assert.deepEqual(T.nearStrikes(rows, 503, 3).map((r) => r.strike), [490, 500, 510]);
   assert.deepEqual(T.nearStrikes(rows, 470, 9).map((r) => r.strike), [490, 500, 510, 520], "unquoted strikes are left out");
 });
+
+test("follow: take the ticker you look at, unless you're mid-ticket or following is off", () => {
+  assert.equal(T.rootOf("SPY261127C00500000"), "SPY");
+  assert.equal(T.followAction("NVDA", { current: "SPY" }), "switch");
+  assert.equal(T.followAction("NVDA", { current: "" }), "switch");
+  assert.equal(T.followAction("SPY", { current: "SPY261127C00500000" }), "same", "a contract on SPY is already SPY");
+  for (const o of [{ follow: false }, { pending: true }, { editing: true }, { typed: true }])
+    assert.equal(T.followAction("NVDA", { current: "SPY", ...o }), "offer");
+  assert.deepEqual(T.positionsLine([{ qty: 3, pl: 12.5 }, { qty: 1, pl: -2.25 }, { qty: 0, pl: 9 }]), { text: "2 open", total: 10.25, n: 2 });
+  assert.equal(T.positionsLine([]).text, "no open positions");
+});

@@ -279,12 +279,16 @@ optlab falls back to CBOE.
 
 ## Trading through Alpaca (you approve every order)
 
-The TRADING panel on the Omni-Console sends orders to Alpaca, **only when you press PLACE**. Nothing trades on its own.
+The **TRADER** sends orders to Alpaca, **only when you press PLACE**. Nothing trades on its own. It's an overlay on
+every tab: collapsed, a bar at the bottom with your open positions and their P&L (click a position to open a sell
+ticket); click **$ TRADER** to open the full ticket. With **FOLLOW** on it picks up the ticker you're looking at: the tab
+you open or switch to, a ticker you type in, the timelapse's ticker, a monitor card you click. It never replaces a
+ticket you're in the middle of (a preview waiting, typing in it, prices you typed): it shows **SWITCH TO** that ticker instead.
 
 1. Create **paper** keys on Alpaca's paper account (the key ID starts with PK) and type them into
    `~/.config/optlab/alpaca.json` yourself: `{"key_id": "PK...", "secret_key": "...", "paper": true}`, then `chmod 600` it.
    Check them with `PYTHONPATH=src .venv/bin/python -m optlab.alpaca`. optlab refuses to trade with live keys in that file.
-2. On the Omni-Console, switch **TRADING ON** and set your limits: dollars per trade, orders a day, daily loss stop.
+2. In the trader, switch **TRADING ON** and set your limits: dollars per trade, orders a day, daily loss stop.
 3. Fill the ticket yourself, or let optlab fill it: **TICKET** on a PROVEN or AGAINST behaviour in the feed (buy shares,
    stop and target one expected move away; a down signal sells what you hold, never shorts), **SEND TO TICKET** on a
    ticker tab's contract (buy to open at the ask), or **SELL TICKET** on a position.

@@ -453,10 +453,11 @@ export function createTimelapse(app) {
   function render() {
     if (!visible()) return;
     const syms = symbols();
+    if (cfg.sym) app.focus?.(cfg.sym);              // the trader follows the timelapse's ticker
     $("tl-tickers").replaceChildren(...syms.map((s) => {
       const b = el("button", "tg", s);
       b.setAttribute("aria-pressed", s === cfg.sym);
-      b.addEventListener("click", () => { cfg.sym = s; save(); render(); refresh(); });
+      b.addEventListener("click", () => { cfg.sym = s; save(); app.focus?.(s, true); render(); refresh(); });
       return b;
     }));
     for (const b of $("tl-tfs").querySelectorAll("button")) b.setAttribute("aria-pressed", cfg.tfs.includes(b.dataset.tf));

@@ -1,5 +1,6 @@
-// The TRADING panel on the Omni-Console: Alpaca through optlab's server (broker.py). PAPER by default. Every order
-// goes PREVIEW (all checks run on the server) → PLACE (only that previewed order, once). Nothing trades by itself.
+// The TRADER: an overlay on every tab, Alpaca through optlab's server (broker.py). PAPER by default. Every order goes
+// PREVIEW (all checks run on the server) → PLACE (only that previewed order, once). Nothing trades by itself.
+// Collapsed it's a bar with your open positions; FOLLOW picks up the ticker you're looking at (app calls focus()).
 
 import * as T from "./trade.js";
 
@@ -14,6 +15,12 @@ export function createTrade(app) {
   let aid = null, auto = new Set(), risk = "normal", optAt = "mid", spend = null, seq = 0;
   // The contract picker (OPTION with a plain ticker): {root, price, exps, date, call, rows, strike, err, loading}.
   let pk = null, pseq = 0;
+  // The overlay: open or collapsed, following or not (saved); the ticker on screen and one waiting to be switched to.
+  const UI_KEY = "optlab-trader-v1";
+  let ui = { open: false, follow: true };
+  try { ui = { ...ui, ...JSON.parse(localStorage.getItem(UI_KEY) || "{}") }; } catch { /* defaults */ }
+  const saveUi = () => { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* private window */ } };
+  let looking = null, offer = null;
 
   async function refresh() {
     try { st = await api("/api/trade"); err = ""; } catch (e) { err = e.message; }
@@ -218,10 +225,89 @@ export function createTrade(app) {
     f.elements.symbol.placeholder = opt ? "SPY261127C00500000" : "SPY";
   }
   function ticket(t) {
-    app.showOmni();
     if (!$("tr-form")) return;
+    offer = null;
+    setOpen(true);
     fill(t);
-    $("trade").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // ------------------------------------------------ the overlay and follow
+  function setOpen(open) {
+    ui.open = open; saveUi();
+    $("tr-panel").hidden = !open;
+    $("trader").classList.toggle("open", open);
+    $("tr-arrow").textContent = open ? "▼" : "▲";
+    if (open) refresh();
+  }
+  const curSym = () => $("tr-form").elements.symbol.value;
+  // Select a ticker in the ticket: same kind (an option opens its contract picker), a fresh lookup.
+  function select(sym) {
+    const E = $("tr-form").elements;
+    offer = null; preview = null; signal = null; note = "";
+    E.symbol.value = sym;
+    if (E.side.value === "sell" && !posQty(sym)) { E.side.value = "buy"; kindChanged(); }
+    if (E.kind.value === "stock") { E.stop.value = ""; E.target.value = ""; }
+    auto = new Set(["limit", "qty", "stop", "target"]);
+    lookup();
+    render();
+  }
+  // The app says you're looking at `sym` (force: you clicked it, rather than a screen redrawing).
+  function focus(sym, force = false) {
+    sym = String(sym || "").trim().toUpperCase();
+    if (!sym || (!force && sym === looking)) return;
+    looking = sym;
+    const typed = ["limit", "stop", "target"].some((k) => !auto.has(k) && $("tr-form").elements[k].value !== "");
+    const act = T.followAction(sym, { follow: ui.follow, current: curSym(), pending: !!(preview && !preview.placed && preview.preview_id),
+      editing: $("trader").contains(document.activeElement) && document.activeElement !== document.body, typed });
+    if (act === "switch") select(sym);
+    else { offer = act === "offer" ? sym : null; renderHead(); }
+  }
+  function renderHead() {
+    const pl = T.positionsLine(st?.positions);
+    const sum = $("tr-sum");
+    sum.replaceChildren();
+    if (st?.problem && !st.account) sum.append(el("span", "tr-warn", "not connected"));
+    else {
+      sum.append(el("span", "", pl.text));
+      if (pl.n) sum.append(" ", el("b", pl.total > 0 ? "up" : pl.total < 0 ? "dn" : "", `${pl.total >= 0 ? "+" : "−"}${usd(Math.abs(pl.total))}`));
+      for (const p of (st?.positions || []).filter((x) => x.qty).slice(0, 4)) {
+        const c = el("button", `tr-chip ${p.pl > 0 ? "up" : p.pl < 0 ? "dn" : ""}`, `${T.rootOf(p.symbol)}${p.kind === "option" ? "◆" : ""} ${p.pl >= 0 ? "+" : "−"}${Math.abs(p.pl ?? 0).toFixed(0)}`);
+        c.title = `${p.qty} ${p.symbol} · avg ${usd(p.avg)} · now ${usd(p.price)}: open it in the ticket`;
+        c.addEventListener("click", (e) => { e.stopPropagation(); ticket(T.fromPosition(p)); });
+        sum.append(c);
+      }
+      if (st?.settings?.halted) sum.append(el("b", "tr-halt", " HALTED"));
+    }
+    const fo = $("tr-follow");
+    fo.replaceChildren();
+    const sym = T.rootOf(curSym());
+    if (sym) fo.append(el("span", "tr-on", sym));
+    if (offer) {
+      const b = el("button", "btn sm tr-offer", `SWITCH TO ${offer}`);
+      b.title = ui.follow ? "You're in the middle of a ticket, so it waited" : "FOLLOW is off";
+      b.addEventListener("click", () => { select(offer); setOpen(true); });
+      fo.append(b);
+    }
+    const f = el("button", "tg", "FOLLOW");
+    f.setAttribute("aria-pressed", ui.follow);
+    f.title = "Pick up the ticker you're looking at (tab, timelapse, card). It never replaces a ticket you're in the middle of.";
+    f.addEventListener("click", () => { ui.follow = !ui.follow; saveUi(); if (ui.follow && offer) select(offer); else renderHead(); });
+    fo.append(f);
+  }
+  function renderPos() {
+    const box = $("tr-pos");
+    box.replaceChildren();
+    const ps = st?.positions || [];
+    if (!ps.length) return;
+    const cur = T.rootOf(curSym());
+    box.append(el("h3", "", "OPEN POSITIONS"));
+    for (const p of ps) {
+      const row = el("div", `tr-li tr-prow ${p.pl > 0 ? "up" : p.pl < 0 ? "dn" : ""}${T.rootOf(p.symbol) === cur ? " sel" : ""}`);
+      const pct = p.avg ? ` (${((p.price / p.avg - 1) * 100).toFixed(1)}%)` : "";
+      row.append(el("b", "", `${p.qty} ${p.symbol}`), ` · avg ${usd(p.avg)} · now ${usd(p.price)} · ${p.pl >= 0 ? "+" : "−"}${usd(Math.abs(p.pl ?? 0))}${pct}`);
+      if (p.qty > 0) { const b = el("button", "btn sm", "SELL TICKET"); b.addEventListener("click", () => fill(T.fromPosition(p))); row.append(" ", b); }
+      box.append(row);
+    }
   }
   const held = (sym) => st?.positions?.find((p) => p.symbol === sym && p.kind === "stock")?.qty || 0;
   const fromAlert = (a) => ticket(T.fromAlert(a, { maxPerTrade: st?.settings?.max_per_trade ?? 1000, held: held(a.sym) }));
@@ -231,6 +317,9 @@ export function createTrade(app) {
   function render() {
     const box = $("tr-body");
     if (!box) return;
+    renderHead();
+    renderPos();
+    if (box.contains(document.activeElement) && !busy) return;      // you're typing in the limits: don't redraw under you
     const s = st?.settings, live = st?.mode === "live";
     const badge = $("tr-mode");
     badge.textContent = st ? (live ? "LIVE: REAL MONEY" : "PAPER") : "…";
@@ -312,13 +401,6 @@ export function createTrade(app) {
       row.append(" ", c); openBox.append(row);
     }
     if (!st?.open?.length) openBox.append(el("p", "hint", "None."));
-    const posBox = el("div"); posBox.append(el("h3", "", "POSITIONS"));
-    for (const p of st?.positions || []) {
-      const row = el("div", `tr-li ${p.pl > 0 ? "up" : p.pl < 0 ? "dn" : ""}`, `${p.qty} ${p.symbol} · avg ${usd(p.avg)} · now ${usd(p.price)} · ${p.pl >= 0 ? "+" : "−"}${usd(Math.abs(p.pl ?? 0))}`);
-      if (p.qty > 0) { const b = el("button", "btn sm", "SELL TICKET"); b.addEventListener("click", () => fill(T.fromPosition(p))); row.append(" ", b); }
-      posBox.append(row);
-    }
-    if (!st?.positions?.length) posBox.append(el("p", "hint", "None."));
     const jBox = el("div"); jBox.append(el("h3", "", "JOURNAL"));
     for (const j of (st?.journal || []).slice(0, 10)) {
       const o = j.order, t = new Date(j.t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -327,7 +409,7 @@ export function createTrade(app) {
         (j.problems ? ` · ${j.problems.join(" ")}` : "") + (j.error ? ` · ${j.error}` : "")));
     }
     if (!st?.journal?.length) jBox.append(el("p", "hint", "Nothing yet."));
-    lists.append(openBox, posBox, jBox);
+    lists.append(openBox, jBox);
     out.push(lists);
     box.replaceChildren(...out);
     const pb = $("tr-form").querySelector("[type=submit]");
@@ -360,8 +442,16 @@ export function createTrade(app) {
     kindChanged();
     renderAssist();
     refresh();
-    timer = setInterval(() => { if (app.onOmni() && !busy && !document.hidden) refresh(); }, 15000);
+    $("tr-toggle").addEventListener("click", () => setOpen(!ui.open));
+    $("tr-head").addEventListener("click", (e) => { if (e.target === e.currentTarget || e.target.id === "tr-sum") setOpen(!ui.open); });
+    setOpen(ui.open);
+    // Positions are tracked on every tab: every 10 s (5 s while it's open), not while the page is hidden.
+    let last = 0;
+    timer = setInterval(() => {
+      if (busy || document.hidden) return;
+      if (Date.now() - last >= (ui.open ? 5000 : 10000)) { last = Date.now(); refresh(); }
+    }, 1000);
   }
   init();
-  return { refresh, ticket, fromAlert, fromContract, stop: () => clearInterval(timer) };
+  return { refresh, ticket, fromAlert, fromContract, focus, stop: () => clearInterval(timer) };
 }

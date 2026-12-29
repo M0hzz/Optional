@@ -323,7 +323,7 @@ export function createOmni(app) {
       if (a.fired) top.append(el("span", "om-fired", "ALERTED"));
       if (app.ticket && a.inPlay && (a.grade.tier === "proven" || a.grade.tier === "against")) {
         const tk = el("button", "btn sm om-ticket", "TICKET");
-        tk.title = "Fill the TRADING ticket from this behaviour (you still PREVIEW and PLACE)";
+        tk.title = "Fill the trader ticket from this behaviour (you still PREVIEW and PLACE)";
         tk.addEventListener("click", () => app.ticket(a));
         top.append(tk);
       }
