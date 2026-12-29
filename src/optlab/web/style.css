@@ -766,3 +766,32 @@ button.fresh { font: inherit; font-size: 10px; background: transparent; cursor: 
 .mon-head .om-newb { margin-left: auto; } .mon-head .om-newb + .om-rb { margin-left: 6px; }
 .mon-grid { grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); }
 .mon-head { flex-wrap: wrap; row-gap: 4px; }
+
+/* ---------------------------------------------------------------- TRADING (tradeui.js) */
+.tr-mode.paper { background: #1d4d2e; color: #9ff0b8; }
+.tr-mode.live { background: #6b1414; color: #ffd0d0; font-weight: 700; }
+.tr-form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+.tr-form label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; letter-spacing: .05em; }
+.tr-form label:has(input[type=checkbox]) { flex-direction: row; align-items: center; gap: 4px; }
+.tr-form input[name=symbol] { width: 13em; text-transform: uppercase; }
+.tr-form input[type=number] { width: 7em; }
+.tr-preview { margin: 8px 0; }
+.tr-preview .btn { margin-right: 6px; }
+.tr-what { font-weight: 700; margin: 4px 0; }
+.tr-err { color: #ff7b7b; margin: 3px 0; }
+.tr-warn { color: #f0c060; margin: 3px 0; }
+.tr-ok { color: #7be39b; margin: 3px 0; }
+.btn.tr-live { background: #8a1c1c; }
+.tr-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.tr-acct { font-size: 12px; opacity: .85; }
+.tr-halt { color: #ff7b7b; letter-spacing: .1em; }
+.btn.tr-kill { border-color: #a33; color: #ff9b9b; }
+.tr-limits { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 12px; margin: 6px 0; }
+.tr-limits input { width: 6em; }
+.tr-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px; }
+.tr-lists h3 { font-size: 11px; letter-spacing: .1em; margin: 6px 0 4px; }
+.tr-li { font-size: 12px; padding: 3px 0; border-bottom: 1px solid #ffffff12; overflow-wrap: anywhere; }
+.tr-li.up { color: #7be39b; } .tr-li.dn { color: #ff9b9b; }
+.tr-j-refused, .tr-j-failed, .tr-j-kill { color: #ff9b9b; }
+.btn.sm { padding: 1px 6px; font-size: 11px; }
+.om-ticket { margin-left: auto; }

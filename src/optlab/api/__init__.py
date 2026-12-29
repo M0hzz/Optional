@@ -9,6 +9,8 @@
     GET /api/earnings?symbols=A,B    the next earnings report within two weeks (Nasdaq's calendar)
     GET /api/scan/{symbol}           one side's contracts across every expiration up to ?max_dte (the scanner)
     GET /api/source                  where option quotes come from, and any problem with the Tastytrade login
+    GET /api/trade                   the trading desk (broker.py): paper/live, account, positions, orders, limits,
+                                     journal. PUT /api/trade/preview, /place, /cancel/{id}, /kill, /resume, /settings
     GET /api/vol/{symbol}            are options cheap or expensive: IV against realised volatility, and the priced
                                      earnings move against past reports (each reading saved and graded)
     GET /api/context/{symbol}        past earnings dates and the SCORES signals saved for a ticker (timelapse markers)
@@ -43,6 +45,7 @@ from .. import scores as scores_mod
 from .. import voledge
 from .. import candles as candles_mod
 from .. import tasty as tasty_mod
+from .. import broker as broker_mod
 
 PKG = Path(__file__).resolve().parents[1]
 WEB = PKG / "web"
@@ -79,7 +82,8 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
                fetch_past_earnings=market.fetch_past_earnings, chain_ttl: float = 15, bars_ttl: float = 600, quote_ttl: float = 2,
                allowed_hosts: list[str] | None = None, tasty=None,
                scores_path: Path | None = None, edges_path: Path | None = None, grade_every: float = 0,
-               candles_path: Path | None = None, collect_every: float = 0) -> FastAPI:
+               candles_path: Path | None = None, collect_every: float = 0,
+               desk=None) -> FastAPI:
     """`tasty`: a tasty.Tasty client for live option chains, "auto" to log in with the saved Tastytrade setup if
     there is one (python -m optlab.api does), or None for CBOE's delayed chains. `grade_every`: seconds between
     gradings of the saved signals in the background (0: only when /api/scores is asked). `collect_every`: seconds
@@ -300,6 +304,42 @@ def create_app(fetch_chain=market.fetch_cboe, fetch_bars=market.fetch_bars, fetc
                 if sym in want and sym not in out:
                     out[sym] = {"date": d.isoformat(), "when": when}
         return {"earnings": out, "loading": earn["loading"], "days": len(known), "through": days[-1].isoformat()}
+
+    # Trading (broker.py): every order is previewed on the server and placed only by its preview id, once.
+    if desk is None:
+        def ref_price(sym):
+            q, _ = quotes.get(sym, lambda: fetch_quote(sym))
+            return q.get("price") if isinstance(q, dict) else None
+        desk = broker_mod.Desk(Path(os.environ.get("OPTLAB_DATA_DIR", "~/.local/share/optlab")).expanduser(), ref_price=ref_price)
+
+    @app.get("/api/trade")
+    def trade_status():
+        return desk.status()
+
+    @app.put("/api/trade/settings")
+    def trade_settings(body: dict = Body(...)):
+        return {"settings": desk.update(body.get("settings") or {})}
+
+    @app.put("/api/trade/preview")
+    def trade_preview(body: dict = Body(...)):
+        return desk.preview(body.get("order") or {}, body.get("signal"))
+
+    @app.put("/api/trade/place")
+    def trade_place(body: dict = Body(...)):
+        return desk.place(body.get("preview_id"))
+
+    @app.put("/api/trade/cancel/{order_id}")
+    def trade_cancel(order_id: str):
+        desk.cancel(order_id)
+        return {"cancelled": order_id}
+
+    @app.put("/api/trade/kill")
+    def trade_kill():
+        return desk.kill()
+
+    @app.put("/api/trade/resume")
+    def trade_resume():
+        return {"settings": desk.resume()}
 
     # The signal scorecard (scores.py): the page saves each signal as it happens; the server grades them on the
     # same cached bars the charts use, so grading adds little traffic of its own.

@@ -321,6 +321,12 @@ export function createOmni(app) {
       top.append(el("span", "om-time", whenOf(a.at, today)), sym, el("span", "om-tf", O.TF_LABEL[a.tf]),
         el("b", `om-w ${a.dir > 0 ? "up" : "dn"}`, `${a.dir > 0 ? "▲" : "▼"} ${a.word}`), el("span", "om-place", a.place), tierChip(a.grade.tier));
       if (a.fired) top.append(el("span", "om-fired", "ALERTED"));
+      if (app.ticket && a.inPlay && (a.grade.tier === "proven" || a.grade.tier === "against")) {
+        const tk = el("button", "btn sm om-ticket", "TICKET");
+        tk.title = "Fill the TRADING ticket from this behaviour (you still PREVIEW and PLACE)";
+        tk.addEventListener("click", () => app.ticket(a));
+        top.append(tk);
+      }
       const sub = [impactLong(a)];
       if (a.with?.length) sub.push(`Also ${a.with.map((t) => O.TF_LABEL[t]).join(", ")} the same way (context only: links haven't added edge in the backtest).`);
       if (a.run >= 3) sub.push(`${a.run} one-minute behaviours in a row this way.`);

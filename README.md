@@ -277,6 +277,30 @@ on the expiration you're looking at, every 15 seconds. Tastytrade's quotes carry
 interest, so optlab works out IV and delta from each contract's mid price; open interest isn't shown. Without the file,
 optlab falls back to CBOE.
 
+## Trading through Alpaca (you approve every order)
+
+The TRADING panel on the Omni-Console sends orders to Alpaca, **only when you press PLACE**. Nothing trades on its own.
+
+1. Create **paper** keys on Alpaca's paper account (the key ID starts with PK) and type them into
+   `~/.config/optlab/alpaca.json` yourself: `{"key_id": "PK...", "secret_key": "...", "paper": true}`, then `chmod 600` it.
+   Check them with `PYTHONPATH=src .venv/bin/python -m optlab.alpaca`. optlab refuses to trade with live keys in that file.
+2. On the Omni-Console, switch **TRADING ON** and set your limits: dollars per trade, orders a day, daily loss stop.
+3. Fill the ticket yourself, or let optlab fill it: **TICKET** on a PROVEN or AGAINST behaviour in the feed (buy shares,
+   stop and target one expected move away; a down signal sells what you hold, never shorts), **SEND TO TICKET** on a
+   ticker tab's contract (buy to open at the ask), or **SELL TICKET** on a position.
+4. **PREVIEW** runs every check on the server. **PLACE** sends exactly that previewed order, once (a preview lasts 2 minutes).
+
+The rules, all enforced on the server (`src/optlab/broker.py`): limit orders only, good for the day; stocks buy (optionally
+with a stop and target) or sell what you hold; options buy to open or sell to close, never sold to open; the cost within
+your per-trade limit and buying power; no more than your orders a day; nothing new once the day's loss reaches the stop;
+a stock's limit within 5% of its price. **KILL SWITCH** cancels every open order and refuses new ones until RESUME.
+Every placed, refused, failed or cancelled order goes to the journal (`~/.local/share/optlab/trades.jsonl`).
+
+**Live trading** is off and can't be switched on from the page. It needs live keys in a separate file,
+`~/.config/optlab/alpaca-live.json` (`"paper": false`), and `"live": true` typed by hand into
+`~/.local/share/optlab/trading.json`. The panel then reads LIVE: REAL MONEY and asks again before each order.
+The signals' edge was measured on stock moves, not after option costs: paper-trade first and compare the journal with the backtest.
+
 ## Is the data real?
 
 - **Source and age on everything:** next to the price, "YAHOO · 3s" (and "LAST TRADE 16:00 ET" once the last trade is

@@ -10,6 +10,7 @@ import { tfShort, longTermLevels, mergeLongTerm } from "./levelread.js";
 import * as DH from "./datahealth.js";
 import { createTimelapse } from "./timelapseui.js";
 import { createOmni } from "./omniui.js";
+import { createTrade } from "./tradeui.js";
 import { createScores } from "./scores.js";
 import { createSetups } from "./setup.js";
 import { optCard } from "./optvol.js";
@@ -70,7 +71,7 @@ const LIVE_MS = 3000;          // live stock quotes: every 3 s while the page is
 const live = new Map();        // SYM -> latest live quote
 let lastLive = 0, liveBusy = false, liveFailed = false;
 let signals = null;
-let omni = null;
+let omni = null, trade = null;
 let timelapse = null;
 let scores = null;
 // SIGNALS has two views: the board and alert log, or the timelapse.
@@ -926,6 +927,7 @@ function renderGoCard(best, d, isCall) {
       + (ok ? ` The cheapest that isn't costs ${money(ok.ask * 100, 0)} (${ok.strike}). Try another expiration, ${isCall ? "puts" : "calls"}, or a cheaper stock.` : "");
     $("go-checks").replaceChildren();
     $("go-buy").hidden = true;
+    $("go-ticket").hidden = true;
     return;
   }
   const { r, v } = best;
@@ -944,6 +946,8 @@ function renderGoCard(best, d, isCall) {
   $("go-buy").hidden = false;
   $("go-buy").textContent = v.go.go ? "I BOUGHT IT" : "BUY ANYWAY (I BOUGHT IT)";
   $("go-buy").onclick = () => choose(r, isCall);
+  $("go-ticket").hidden = false;
+  $("go-ticket").onclick = () => trade?.fromContract(r);
 }
 
 function choose(r, isCall) {
@@ -1681,8 +1685,9 @@ timelapse = createTimelapse({
 });
 omni = createOmni({
   $, api, clock: () => DC.marketClock(), onOmni: () => view === "omni", showOmni, openSymbol,
-  symbols: () => home.symbols(), redrawCards: () => home.render(),
+  symbols: () => home.symbols(), redrawCards: () => home.render(), ticket: (a) => trade?.fromAlert(a),
 });
+trade = createTrade({ $, api, put, onOmni: () => view === "omni", showOmni });
 try { localStorage.removeItem("optlab-sim-cycles-v1"); } catch { /* the scenario tree's saved state, no longer used */ }
 loadSource();
 restore();
